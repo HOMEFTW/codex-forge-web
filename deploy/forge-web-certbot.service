@@ -1,0 +1,5 @@
+[Unit]
+Description=Renew the Codex Forge Web IP certificate
+[Service]
+Type=oneshot
+ExecStart=/opt/forge-web/certbot/bin/certbot renew --cert-name forge-web --quiet

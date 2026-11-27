@@ -1,0 +1,31 @@
+{
+  "name": "codex-forge-web",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "test": "node --test tests/*.test.cjs",
+    "relay": "node relay/server.cjs"
+  },
+  "dependencies": {
+    "highlight.js": "11.12.0",
+    "markdown-it": "15.0.3",
+    "mermaid": "12.3.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "ws": "8.18.3"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2"
+  },
+  "description": "Browser chat and HTTPS/WSS relay for the Codex Forge API 6 desktop connector",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/HOMEFTW/codex-forge-web.git"
+  },
+  "engines": {
+    "node": ">=22"
+  }
+}

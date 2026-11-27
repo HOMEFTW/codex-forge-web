@@ -1,0 +1,59 @@
+'use strict';
+const {test}=require('node:test'),assert=require('node:assert/strict');
+const {once}=require('node:events'),crypto=require('node:crypto');
+const {WebSocket}=require('ws');
+const {createRelay,passwordRecord}=require('../relay/server.cjs');
+async function setup(t){
+ const origin='http://127.0.0.1',deviceToken=crypto.randomBytes(32).toString('hex');
+ const relay=createRelay({origin,deviceToken,...passwordRecord('correct-test-password'),webRoot:require('node:path').resolve(__dirname,'../dist/web')});
+ relay.server.listen(0,'127.0.0.1');await once(relay.server,'listening');
+ const url=`http://127.0.0.1:${relay.server.address().port}`;
+ t.after(()=>relay.close());
+ const login=async(password='correct-test-password',source=origin)=>fetch(url+'/api/login',{method:'POST',headers:{'Content-Type':'application/json',Origin:source},body:JSON.stringify({password})});
+ const connect=async(route,headers)=>{const ws=new WebSocket(url.replace('http','ws')+route,{headers});await once(ws,'open');return ws;};
+ return{relay,url,origin,deviceToken,login,connect};
+}
+function messages(ws){const queue=[],wait=[];ws.on('message',v=>{const value=JSON.parse(v);if(wait.length)wait.shift()(value);else queue.push(value);});return()=>queue.length?Promise.resolve(queue.shift()):new Promise(resolve=>wait.push(resolve));}
+test('interactive preview has its own opaque sandbox while the chat keeps strict script and frame protections',async t=>{
+ const f=await setup(t),main=await fetch(f.url+'/'),preview=await fetch(f.url+'/render.html');
+ assert.equal(preview.status,200);assert.match(main.headers.get('content-security-policy'),/script-src 'self';/);assert.equal(main.headers.get('x-frame-options'),'DENY');
+ const policy=preview.headers.get('content-security-policy');assert.match(policy,/sandbox allow-scripts;/);assert.doesNotMatch(policy,/allow-same-origin|allow-top-navigation|allow-forms/);assert.match(policy,/connect-src 'none'/);assert.match(policy,/frame-src 'none'/);assert.match(policy,/form-action 'none'/);assert.match(policy,/frame-ancestors 'self'/);
+ const cached=await fetch(f.url+'/render.html',{headers:{'If-None-Match':preview.headers.get('etag')}});assert.equal(cached.status,304);assert.equal(await cached.text(),'');
+});
+async function rejectUpgrade(url,headers){return new Promise(resolve=>{const ws=new WebSocket(url,{headers});ws.on('unexpected-response',(_,res)=>{resolve(res.statusCode);ws.terminate();});ws.on('error',()=>{});});}
+test('login requires correct origin and password; sessions use HttpOnly and logout revokes them',async t=>{
+ const f=await setup(t);
+ assert.equal((await f.login('wrong')).status,401);assert.equal((await f.login(undefined,'https://hostile.example')).status,403);
+ const ok=await f.login();assert.equal(ok.status,200);const cookie=ok.headers.get('set-cookie');assert.match(cookie,/HttpOnly/);assert.match(cookie,/SameSite=Strict/);
+ assert.equal((await (await fetch(f.url+'/api/session',{headers:{Cookie:cookie}})).json()).authenticated,true);
+ const wsUrl=f.url.replace('http','ws')+'/ws/browser';
+ assert.equal(await rejectUpgrade(wsUrl,{Origin:f.origin}),401);
+ assert.equal(await rejectUpgrade(wsUrl,{Origin:'https://hostile.example',Cookie:cookie}),401);
+ await fetch(f.url+'/api/logout',{method:'POST',headers:{Origin:f.origin,Cookie:cookie}});
+ assert.equal(await rejectUpgrade(wsUrl,{Origin:f.origin,Cookie:cookie}),401);
+});
+test('device needs its own token; browser responses remain correlated across concurrent clients',async t=>{
+ const f=await setup(t),base=f.url.replace('http','ws');
+ assert.equal(await rejectUpgrade(base+'/ws/device',{Authorization:'Bearer invalid'}),401);
+ assert.equal(await rejectUpgrade(base+'/ws/device',{Authorization:'Bearer '+f.deviceToken,Origin:f.origin}),401);
+ const device=await f.connect('/ws/device',{Authorization:'Bearer '+f.deviceToken}),nextDevice=messages(device);
+ const cookie=(await f.login()).headers.get('set-cookie');
+ const a=await f.connect('/ws/browser',{Origin:f.origin,Cookie:cookie}),nextA=messages(a);
+ const b=await f.connect('/ws/browser',{Origin:f.origin,Cookie:cookie}),nextB=messages(b);
+ a.send(JSON.stringify({type:'call',id:'a1',method:'thread/list'}));b.send(JSON.stringify({type:'call',id:'b1',method:'model/list'}));
+ let first=await nextDevice();if(first.type==='ready')first=await nextDevice();const second=await nextDevice();
+ assert.notEqual(first.id,second.id);
+ device.send(JSON.stringify({type:'reply',id:second.id,result:{method:second.method}}));device.send(JSON.stringify({type:'reply',id:first.id,result:{method:first.method}}));
+ let ar=await nextA();if(ar.type==='status')ar=await nextA();let br=await nextB();if(br.type==='status')br=await nextB();
+ assert.deepEqual(ar,{type:'reply',id:'a1',result:{method:'thread/list'}});assert.deepEqual(br,{type:'reply',id:'b1',result:{method:'model/list'}});
+ device.send(JSON.stringify({type:'event',event:{sequence:1,method:'turn/completed',params:{threadId:'t'}}}));assert.equal((await nextA()).event.sequence,1);assert.equal((await nextB()).event.sequence,1);
+});
+test('disconnect reports uncertain delivery and disables sends instead of replaying mutations',async t=>{
+ const f=await setup(t);const device=await f.connect('/ws/device',{Authorization:'Bearer '+f.deviceToken});const cookie=(await f.login()).headers.get('set-cookie');
+ const browser=await f.connect('/ws/browser',{Origin:f.origin,Cookie:cookie}),next=messages(browser);
+ browser.send(JSON.stringify({type:'call',id:'send-once',method:'turn/start'}));
+ await new Promise(resolve=>setTimeout(resolve,20));device.terminate();
+ let reply;for(let i=0;i<3;i++){const value=await next();if(value.type==='reply'){reply=value;break;}}
+ assert.equal(reply.error.code,'DEVICE_OFFLINE');
+ browser.send(JSON.stringify({type:'call',id:'offline',method:'thread/list'}));let value;do{value=await next();}while(value.type!=='reply');assert.equal(value.error.code,'DEVICE_OFFLINE');
+});

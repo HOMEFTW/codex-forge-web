@@ -1,0 +1,11 @@
+node_modules/
+dist/
+output/
+*.local.json
+*.local.env
+.env
+*.local.txt
+.env.*
+!.env.example
+*.pem
+*.key

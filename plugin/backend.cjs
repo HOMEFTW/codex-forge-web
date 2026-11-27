@@ -1,0 +1,103 @@
+'use strict';
+const fs = require('node:fs'), path = require('node:path'), os = require('node:os'), crypto = require('node:crypto');
+const { AsyncResource } = require('node:async_hooks');
+const { WebSocket } = require('ws');
+const {readAttachment}=require('./attachments.cjs');
+const CALLS = new Set(['model/list','project/list','thread/list','thread/read','thread/turns/list','thread/items/list','thread/items/read','thread/start','thread/resume','thread/fork','thread/name/set','thread/archive','thread/unarchive','turn/start','turn/steer','turn/interrupt']);
+const errorValue = error => ({ code: String(error.code || 'REQUEST_FAILED'), message: String(error.message || error).slice(0, 1500) });
+function createConnector(forge, options = {}) {
+  const connectionFile = options.connectionFile || path.join(os.homedir(), '.codex', 'forge-web', 'connection.json');
+  let config, socket, retry, stopped = false, connecting = false, cursor = 0, epoch = null, failure = null, controller;
+  const completed = new Map(); let attempts = 0;
+  const status = () => ({ connected: socket?.readyState === WebSocket.OPEN, configured: !!config?.url, url: config?.url || '', error: failure, apiVersion: 6 });
+  const send = value => { if (socket?.readyState === WebSocket.OPEN) { if (socket.bufferedAmount > 8 * 1024 * 1024) socket.close(1013); else socket.send(JSON.stringify(value)); } };
+  const validate = value => {
+    const url = new URL(value.url);
+    if (url.username || url.password || url.search || url.hash || url.pathname !== '/') throw Error('请填写网页根地址，例如 https://chat.example.com');
+    if (url.protocol !== 'https:' && !(options.allowLocal && url.protocol === 'http:' && ['127.0.0.1','localhost'].includes(url.hostname))) throw Error('网页地址必须使用 HTTPS');
+    if (typeof value.token !== 'string' || value.token.length < 32 || value.token.length > 256) throw Error('设备连接令牌无效');
+    return { url: url.origin, token: value.token };
+  };
+  async function dispatch(method, params) {
+    if (method === 'bootstrap') return forge.request('remoteChat.bootstrap', {});
+    if (method === 'pending') return forge.request('remoteChat.pending', {});
+    if (method === 'respond') return forge.request('remoteChat.respond', params);
+    if (method === 'attachment/read') return readAttachment(forge,params);
+    if (!CALLS.has(method)) throw Object.assign(Error('不支持的聊天操作'), { code: 'METHOD_NOT_FOUND' });
+    if (['turn/start','turn/steer'].includes(method) && Array.isArray(params.input)) {
+      params = {...params, input:params.input.map(item => {
+        if (item.type !== 'image') return item;
+        const match = /^data:image\/(png|jpeg|webp|gif);base64,([A-Za-z0-9+/=]+)$/.exec(item.url || '');
+        if (!match) throw Error('图片格式不支持，请使用 PNG、JPEG、WebP 或 GIF');
+        const bytes = Buffer.from(match[2], 'base64');
+        if (bytes.length > 600000) throw Error('单张图片超过 600 KB');
+        const folder = path.join(path.dirname(connectionFile), 'attachments');
+        fs.mkdirSync(folder, {recursive:true,mode:0o700});
+        const file = path.join(folder, crypto.randomUUID()+'.'+match[1]);
+        fs.writeFileSync(file,bytes,{mode:0o600});
+        return {type:'localImage',path:file};
+      })};
+    }
+    return forge.request('remoteChat.request', { method, params });
+  }
+  async function events(signal) {
+    try {
+      while (!signal.aborted) {
+        const page = await forge.request('remoteChat.events', { after: cursor, connectionEpoch: epoch, waitMs: 20000 }, { signal });
+        if (signal.aborted) break;
+        cursor = page.cursor; epoch = page.connectionEpoch;
+        if (page.reset) send({ type: 'reset' });
+        for (const event of page.events) send({ type: 'event', event });
+      }
+    } catch (error) { if (!signal.aborted) { failure = errorValue(error).message; socket?.close(1011, '宿主事件连接中断'); } }
+  }
+  function schedule() {
+    if (stopped || !config) return;
+    clearTimeout(retry); retry = setTimeout(connect, Math.min(30000, 1000 * 2 ** Math.min(attempts++, 5))); retry.unref?.();
+  }
+  // Background sockets belong to activation, beyond a configure/reconnect RPC's lifetime.
+  const connect = AsyncResource.bind(async function connect() {
+    if (stopped || connecting || socket?.readyState === WebSocket.OPEN || !config) return;
+    connecting = true; clearTimeout(retry);
+    try {
+      const boot = await forge.request('remoteChat.bootstrap', {});
+      if (!boot.connected) throw Error('本机 Codex 连接尚未就绪');
+      cursor = boot.cursor; epoch = boot.connectionEpoch;
+      const url = config.url.replace(/^http/, 'ws') + '/ws/device';
+      const ws = new WebSocket(url, { headers: { Authorization: `Bearer ${config.token}` }, maxPayload: 2 * 1024 * 1024, handshakeTimeout: 15000 });
+      socket = ws;
+      ws.on('open', () => { connecting = false; attempts = 0; failure = null; controller = new AbortController(); void events(controller.signal); });
+      ws.on('message', bytes => {
+        let message; try { message = JSON.parse(bytes.toString()); } catch { ws.close(1007); return; }
+        if (message.type !== 'call') return;
+        const { id, requestId, method, params } = message;
+        const signature = crypto.createHash('sha256').update(JSON.stringify({ method, params })).digest('hex');
+        const previous = completed.get(requestId);
+        if (previous && previous.signature !== signature) return send({ type:'reply', id, error:{code:'REQUEST_ID_CONFLICT',message:'重复请求内容不一致'} });
+        const promise = previous?.promise || dispatch(method, params).then(result => ({result}), error => ({error:errorValue(error)}));
+        if (!previous) { completed.set(requestId, { signature, promise }); if (completed.size > 256) completed.delete(completed.keys().next().value); }
+        promise.then(value => { if (socket === ws) send({ type: 'reply', id, ...value }); });
+      });
+      ws.on('error', error => { failure = error.code === 'UNABLE_TO_VERIFY_LEAF_SIGNATURE' ? 'HTTPS 证书验证失败' : error.message; });
+      ws.on('close', () => { if (socket !== ws) return; connecting = false; controller?.abort(); socket = null; schedule(); });
+    } catch (error) { connecting = false; failure = errorValue(error).message; schedule(); }
+  });
+  async function stop() { stopped = true; clearTimeout(retry); controller?.abort(); const ws = socket; socket = null; ws?.close(1000, '插件已停用'); ws?.terminate(); connecting = false; }
+  async function configure(value) {
+    const next = validate(value); await stop();
+    fs.mkdirSync(path.dirname(connectionFile), { recursive: true, mode: 0o700 });
+    fs.writeFileSync(connectionFile, JSON.stringify(next), { mode: 0o600 }); config = next; stopped = false; void connect(); return status();
+  }
+  async function start() {
+    config = null; failure = null;
+    try { config = validate(JSON.parse(fs.readFileSync(connectionFile, 'utf8'))); } catch (error) { if (error.code !== 'ENOENT') failure = '连接配置读取失败：' + error.message; }
+    if (config) void connect();
+  }
+  return { status, configure, start, stop, async disconnect() { await stop(); if (fs.existsSync(connectionFile)) fs.unlinkSync(connectionFile); config = null; return status(); }, async reconnect() { await stop(); stopped = false; await start(); return status(); } };
+}
+exports.createConnector = createConnector;
+exports.activate = forge => {
+  const connector = createConnector(forge);
+  for (const method of ['status','configure','disconnect','reconnect']) forge.handle(method, args => connector[method](args));
+  forge.onDispose(() => connector.stop()); void connector.start();
+};

@@ -1,0 +1,13 @@
+const path=require('node:path'),fs=require('node:fs');
+const {createHarness}=require('../tests/native-harness.cjs');
+(async()=>{const h=await createHarness({executable:process.env.FORGE_NATIVE_CODEX,port:18876,retain:true});
+ const first=await h.request('thread/start',{cwd:h.root,model:'gpt-6.2-sol'});await h.request('thread/name/set',{threadId:first.thread.id,name:'网页聊天联调与历史验证'});
+ const image=path.join(h.root,'preview.png');fs.writeFileSync(image,Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aBTsAAAAASUVORK5CYII=','base64'));
+ const turn=await h.request('turn/start',{threadId:first.thread.id,input:[{type:'text',text:'验证网页历史：请展示 Markdown、代码和表格。'},{type:'localImage',path:image}]});
+ const second=await h.request('thread/start',{cwd:h.root,model:'gpt-6.2-astra'});await h.request('thread/name/set',{threadId:second.thread.id,name:'Forge API 6 接口设计'});
+ fs.writeFileSync(path.resolve(__dirname,'../output/preview.json'),JSON.stringify({origin:h.origin,root:h.root,threadId:first.thread.id}));
+ console.log('Preview '+h.origin+' / password: local-test-only');
+ const done=Date.now()+10000;while(!h.notifications.some(e=>e.method==='turn/completed'&&e.params.turn.id===turn.turn.id)&&Date.now()<done)await new Promise(r=>setTimeout(r,25));
+ h.native.humanRequest({id:'preview-form',method:'mcpServer/elicitation/request',params:{threadId:first.thread.id,turnId:turn.turn.id,serverName:'preview',mode:'form',message:'验证网页表单',requestedSchema:{type:'object',properties:{enabled:{type:'boolean',title:'启用示例'},count:{type:'integer',title:'数量',minimum:1}},required:['enabled','count']}}});
+ for(const signal of ['SIGINT','SIGTERM'])process.on(signal,async()=>{await h.close();process.exit(0);});
+})().catch(error=>{console.error(error);process.exit(1);});

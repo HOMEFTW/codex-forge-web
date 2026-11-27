@@ -1,0 +1,27 @@
+[Unit]
+Description=Codex Forge Web Chat relay
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=forge-web
+Group=forge-web
+WorkingDirectory=/opt/forge-web/app
+Environment=FORGE_WEB_CONFIG=/opt/forge-web/config/relay.json
+ExecStart=/opt/forge-web/runtime/bin/node /opt/forge-web/app/relay/server.cjs
+StateDirectory=forge-web
+StateDirectoryMode=0700
+Restart=on-failure
+RestartSec=3
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+MemoryMax=256M
+TasksMax=64
+
+[Install]
+WantedBy=multi-user.target

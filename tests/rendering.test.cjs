@@ -1,0 +1,73 @@
+const {test}=require('node:test'),assert=require('node:assert/strict'),{buildSync}=require('esbuild'),vm=require('node:vm'),path=require('node:path');
+const React=require('react'),{renderToStaticMarkup}=require('react-dom/server');
+function load(file){const m={exports:{}};vm.runInNewContext(buildSync({entryPoints:[path.resolve(__dirname,'../src/'+file)],bundle:true,platform:'node',format:'cjs',write:false,external:['react']}).outputFiles[0].text,{module:m,exports:m.exports,require,URL,console});return m.exports;}
+const {default:Item,FileChanges,DataView,SearchResults}=load('TranscriptItem.jsx');
+const {default:RichText}=load('RichText.jsx');
+const render=(Component,props)=>renderToStaticMarkup(React.createElement(Component,props));
+
+test('native conversation items render semantic cards, preserve values and never execute returned markup',()=>{
+ const command=render(Item,{item:{id:'c',type:'commandExecution',command:'npm test',cwd:'D:\\Code',status:'completed',exitCode:0,durationMs:1234,aggregatedOutput:'16 tests passed'}});
+ assert.match(command,/npm test/);assert.match(command,/16 tests passed/);assert.match(command,/1.2 秒/);assert.match(command,/退出码 0/);
+ const mcp=render(Item,{item:{id:'m',type:'mcpToolCall',tool:'lookup',server:'docs',status:'completed',arguments:{enabled:false,count:0},result:{content:[{type:'text',text:'**结果** <script>danger()</script>'}],structuredContent:{records:[{name:'a',enabled:false,count:0}]}},mcpAppUi:{resourceUri:'ui://docs/view'}}});
+ assert.match(mcp,/strong>结果/);assert.match(mcp,/false/);assert.match(mcp,/>0</);assert.match(mcp,/本机 Codex/);assert.doesNotMatch(mcp,/<script>/);
+ assert.match(render(Item,{item:{id:'p',type:'plan',text:'## 部署步骤\n- 验证'}}),/h2>部署步骤/);
+ assert.match(render(Item,{item:{id:'p',type:'plan',text:'- [x] 完成\n- [ ] 等待'}}),/type="checkbox" disabled[^>]*checked/);
+ assert.match(render(Item,{item:{id:'g',type:'imageGeneration',fileId:'file-private',status:'completed'}}),/附件库/);
+ assert.doesNotMatch(render(Item,{item:{id:'g',type:'imageGeneration',fileId:'file-private',status:'completed'}}),/src=/);
+ assert.match(render(Item,{item:{id:'s',type:'subAgentActivity',agentPath:'/root/check',agentThreadId:'child',kind:'completed'},onOpenThread(){}}),/打开/);
+ assert.match(render(DataView,{value:[{enabled:false,count:0}]}),/<table/);
+});
+
+test('diff cards retain hunk line numbers, distinguish metadata and show add/remove counts',async()=>{
+ const {diffLines}=await import('../src/render-data.js');
+ const diff='--- a/app.js\n+++ b/app.js\n@@ -4,2 +4,3 @@\n keep\n-old\n+new\n+added';
+ const lines=diffLines(diff);assert.equal(lines[0].kind,'meta');assert.equal(lines[3].old,4);assert.equal(lines[3].next,4);assert.equal(lines[4].old,5);assert.equal(lines[5].next,5);assert.equal(lines[6].next,6);
+ const html=render(FileChanges,{changes:[{path:'app.js',kind:{type:'update'},diff}]});assert.match(html,/\+2/);assert.match(html,/−1/);assert.match(html,/diff-add/);assert.match(html,/diff-remove/);
+});
+
+test('native added and deleted files render raw content with correct counts and line numbers',async()=>{
+ const {diffLines}=await import('../src/render-data.js');
+ const content='first\n\n+literal\n--- literal\n';
+ const added=diffLines(content,'add');
+ assert.equal(added.length,4);assert(added.every(line=>line.kind==='add'));
+ assert.deepEqual(added.map(line=>line.next),[1,2,3,4]);assert.equal(added[2].text,'++literal');
+ const removed=diffLines(content,'delete');assert(removed.every(line=>line.kind==='remove'));assert.equal(removed[3].old,4);
+ assert.deepEqual(diffLines('','add'),[]);assert.equal(diffLines('\n','add').length,1);
+ const html=render(FileChanges,{changes:[{path:'new.txt',kind:{type:'add'},diff:content}]});
+ assert.match(html,/\+4/);assert.equal((html.match(/class="diff-add"/g)||[]).length,4);
+ const deleted=render(FileChanges,{changes:[{path:'old.txt',kind:{type:'delete'},diff:content}]});assert.match(deleted,/−4/);assert.match(deleted,/diff-remove/);
+});
+
+test('message parsing respects fenced examples, supports native directives, and waits for complete previews',async()=>{
+ const {messageBlocks}=await import('../src/render-data.js');
+ const blocks=messageBlocks('Before\n```text\n::browser-complete{title="Example"}\n```\n::browser-complete{title="Done"}\n\uE200visualize\uE202{"path":"D:/Code/chart.html","title":"Chart"}\uE201\n```html\n<button>Loading');
+ assert.equal(blocks[1].type,'code');assert.match(blocks[1].text,/browser-complete/);assert.equal(blocks[2].type,'directive');assert.equal(blocks[3].path,'D:/Code/chart.html');assert.equal(blocks[4].complete,false);
+ assert.match(render(RichText,{text:'::browser-complete{title="已完成网页操作"}'}),/module-notice/);
+ assert.doesNotMatch(render(RichText,{text:'```html\n<script>alert(1)</script>'}),/<iframe|<script>/);
+ assert.match(render(RichText,{text:'```mermaid\nflowchart LR\nA-->B\n```'}),/sandbox="allow-scripts"/);
+ assert.doesNotMatch(render(RichText,{text:'```mermaid\nflowchart LR\nA-->B\n```'}),/allow-same-origin/);
+ assert.deepEqual(messageBlocks('说明\n![图](<D:/Code/with space/image.png>)\n结论').map(x=>x.type),['markdown','media','markdown']);
+ assert.equal(messageBlocks('\uE200visualize\uE202{"path":"D:/Code/chart.html","type":"inline"}\uE201')[0].type,'visualization');
+});
+
+test('search cards normalize actual grouped results and reject executable links',async()=>{
+ const {searchResults}=await import('../src/render-data.js');
+ const rows=searchResults([{search_result_groups:[{entries:[{type:'search_result',url:'https://example.com/a',title:'文档',snippet:'说明'},{url:'javascript:alert(1)',title:'bad'}]}]},{url:'https://example.com/a',title:'duplicate'},{url:'https://example.com/deleted',deleted:true}]);
+ assert.equal(rows.length,1);const html=render(SearchResults,{results:rows});assert.match(html,/noopener noreferrer/);assert.match(html,/example.com/);assert.doesNotMatch(html,/javascript:/);
+ assert.equal(searchResults([{url:'https://[invalid',title:'bad'}]).length,0);
+ assert.doesNotThrow(()=>render(SearchResults,{results:[{url:'https://example.com',title:{unrecognized:true},snippet:{opaque:true}}]}));
+});
+
+test('streamed plan, indexed reasoning, progress and final native items remain authoritative',async()=>{
+ const {applyEvent}=await import('../src/history.js');let items=[];
+ const event=(method,params)=>{items=applyEvent(items,{method,params:{threadId:'t',turnId:'turn',...params}});};
+ event('item/reasoning/summaryTextDelta',{itemId:'r',summaryIndex:1,delta:'Second'});event('item/reasoning/summaryTextDelta',{itemId:'r',summaryIndex:0,delta:'First'});event('item/reasoning/summaryTextDelta',{itemId:'r',summaryIndex:0,delta:'First'});
+ assert.deepEqual(items[0].summary,['FirstFirst','Second']);event('item/completed',{item:{id:'r',type:'reasoning',summary:['Final'],content:[]}});assert.deepEqual(items[0].summary,['Final']);
+ event('item/plan/delta',{itemId:'p',delta:'partial'});event('item/completed',{item:{id:'p',type:'plan',text:'Authoritative'}});assert.equal(items.find(i=>i.id==='p').text,'Authoritative');
+ event('turn/plan/updated',{plan:[{step:'Read',status:'in_progress'}]});event('turn/plan/updated',{plan:[{step:'Read',status:'completed'}]});assert.equal(items.filter(i=>i.type==='turnPlan').length,1);
+ event('item/mcpToolCall/progress',{itemId:'m',message:'正在查询'});assert.equal(items.find(i=>i.id==='m').progressMessage,'正在查询');
+ event('item/completed',{item:{id:'m',type:'mcpToolCall',tool:'query',status:'completed',result:{content:[]}}});assert.equal(items.find(i=>i.id==='m').progressMessage,undefined);
+ event('item/started',{item:{id:'f',type:'fileChange',status:'inProgress',changes:[]}});event('item/fileChange/patchUpdated',{itemId:'f',changes:[{path:'test.js',kind:{type:'add'},diff:'+test'}]});assert.equal(items.find(i=>i.id==='f').changes[0].path,'test.js');
+ assert.match(render(Item,{item:{id:'plan',type:'turnPlan',plan:[{step:'处理',status:'inProgress'}]}}),/◉/);
+ const {unwrapItem}=await import('../src/history.js');assert.equal(unwrapItem({item:{id:'c'},startedAtMs:100,completedAtMs:300}).completedAtMs,300);
+});

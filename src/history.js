@@ -1,0 +1,48 @@
+export const unwrapItem = value => value.item ? {...value.item, turnId:value.turnId,outputDeferred:!!value.outputDeferred,startedAtMs:value.startedAtMs??value.item.startedAtMs,completedAtMs:value.completedAtMs??value.item.completedAtMs} : value;
+export async function loadHistoryPage(call,threadId,cursor=null) {
+  let position=cursor||{},items=[];
+  // Deferring native tool output requires selecting a single turn.
+  for(let count=0;count<3;count++) {
+    if(!position.turnId) {
+      const page=await call('thread/turns/list',{threadId,limit:1,itemsView:'summary',sortDirection:'desc',...(position.turnsCursor?{cursor:position.turnsCursor}:{})});
+      if(!page.data?.length)return {items,nextCursor:null};
+      position={turnId:page.data[0].id,turnsCursor:page.nextCursor||null};
+    }
+    const page=await call('thread/items/list',{threadId,turnId:position.turnId,limit:30,sortDirection:'desc',deferOutput:{commandExecution:true,mcpToolCall:true},...(position.itemCursor?{cursor:position.itemCursor}:{})});
+    items=[...[...(page.data||[])].reverse(),...items];
+    if(page.nextCursor)return {items,nextCursor:{...position,itemCursor:page.nextCursor}};
+    if(!position.turnsCursor)return {items,nextCursor:null};
+    position={turnsCursor:position.turnsCursor};
+  }
+  return {items,nextCursor:position};
+}
+export function mergeItems(previous, incoming, prepend = false) {
+  const list = prepend ? [...incoming,...previous] : [...previous,...incoming];
+  const result = [], indexes = new Map();
+  for (const raw of list) { const item = unwrapItem(raw); if (!item.id) continue; if (indexes.has(item.id)) result[indexes.get(item.id)] = {...result[indexes.get(item.id)],...item}; else {indexes.set(item.id,result.length);result.push(item);} }
+  return result;
+}
+export function applyEvent(previous, event) {
+  const {method,params:p={}} = event;
+  if(method==='turn/plan/updated')return mergeItems(previous,[{id:'turn-plan-'+p.turnId,type:'turnPlan',turnId:p.turnId,plan:p.plan,explanation:p.explanation,synthetic:true}]);
+  if(method==='turn/diff/updated')return mergeItems(previous,[{id:'turn-diff-'+p.turnId,type:'turnDiff',turnId:p.turnId,diff:p.diff,synthetic:true}]);
+  if(method==='item/mcpToolCall/progress')return mergeItems(previous,[{id:p.itemId,type:'mcpToolCall',turnId:p.turnId,progressMessage:p.message}]);
+  if(method==='item/fileChange/patchUpdated')return mergeItems(previous,[{id:p.itemId,type:'fileChange',turnId:p.turnId,changes:p.changes}]);
+  if(method==='item/commandExecution/terminalInteraction')return previous.map(item=>item.id===p.itemId?{...item,terminalInput:(item.terminalInput||'')+p.stdin}:item);
+  if (method === 'item/started' || method === 'item/completed') {
+    const clean = p.item?.type === 'userMessage' ? previous.filter(item => !item.optimistic) : previous;
+    return mergeItems(clean, [{...p.item,turnId:p.turnId,outputDeferred:false,...(method==='item/completed'?{summaryText:undefined,reasoningText:undefined,progressMessage:undefined}:{})}]);
+  }
+  if(['item/reasoning/summaryTextDelta','item/reasoning/textDelta'].includes(method)){
+    const field=method.includes('summaryText')?'summary':'content',index=p.summaryIndex??p.contentIndex??0;
+    const prior=previous.find(x=>x.id===p.itemId),parts=[...(prior?.[field]||[])];parts[index]=(parts[index]||'')+(p.delta||'');
+    return mergeItems(previous,[{id:p.itemId,type:'reasoning',turnId:p.turnId,[field]:parts}]);
+  }
+  const field = ['item/agentMessage/delta','item/plan/delta'].includes(method) ? 'text' : method === 'item/commandExecution/outputDelta' ? 'aggregatedOutput' : null;
+  if (!field) return previous;
+  let found = false;
+  const result = previous.map(item => { if (item.id !== p.itemId) return item; found = true; return {...item,[field]:(item[field] || '')+(p.delta || '')}; });
+  if (!found) result.push({id:p.itemId,turnId:p.turnId,type:method==='item/plan/delta'?'plan':field==='text'?'agentMessage':'commandExecution',[field]:p.delta || ''});
+  return result;
+}
+export const messageText = item => item.text || item.content?.filter(c => c.type === 'text' || c.type === 'input_text').map(c => c.text).join('\n') || '';
