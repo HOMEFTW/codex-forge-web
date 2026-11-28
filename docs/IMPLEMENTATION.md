@@ -20,6 +20,8 @@
 
 页面支持命令/工具、文件差异、思考、计划、搜索、智能体动态、图片和交互问答。新增/删除文件的 diff 字段按完整内容渲染，修改文件按 unified diff 解析。模型、effort、Fast/Ultrafast 根据宿主返回的能力显示；切回标准速度时清除对应参数。
 
+自动任务的完整 heartbeat 控制块从助手正文和复制内容中去除，保留正文；只有通知块且决定为 NOTIFY 时显示通知消息，支持 CDATA。DONT_NOTIFY 的空回复不生成消息卡片。流式回复隐藏尚未完成的控制块；代码示例和普通用户消息保留原文。
+
 ## 预览与附件
 
 HTML、Mermaid 和原生 visualize 指令使用独立 iframe。预览是 opaque sandbox，不授予同源权限；聊天页面保持自身 CSP。图表可放大，主题随页面切换。
@@ -28,7 +30,9 @@ HTML、Mermaid 和原生 visualize 指令使用独立 iframe。预览是 opaque 
 
 ## 审批与权限
 
-支持普通命令/文件审批、requestUserInput、普通 MCP 表单和 URL 确认。账户验证、Codex Apps 的特定接受确认和涉及原生安全绑定的操作仍由桌面完成。没有提供修改宿主安全配置或持久授权规则的远程接口。
+支持普通命令/文件审批、requestUserInput、MCP 表单和 URL 确认。具有原生审批桥的宿主在 pending 与 server/request 中提供 `remoteApproval:{supported,reason}`，网页仅在 supported 为 true 时开放 Codex Apps 接受确认；false 表示整条请求在桌面处理，隐藏全部响应按钮。旧宿主缺少元数据时继续保留 Codex Apps 的桌面接受限制。
+
+所有响应仅由用户点击或提交表单触发，携带 `userConfirmed:true`；宿主保留实际执行、线程、账户和最终发送前授权检查。`item/permissions/requestApproval` 显示请求范围，允许响应为原 permissions 加 `scope:'turn'`，拒绝为 `permissions:{},scope:'turn'`。没有提供修改宿主安全配置或持久授权规则的远程接口。bootstrap 的 `approvalStatus` 或旧 `approvalMethods:[]` 表示适配未接通时，网页显示明确状态。
 
 MCP UI 资源读取尚未开放；`mcpAppUi` / `mcpAppResourceUri` 的 `ui://` 界面提示桌面打开，网页呈现 content 和 structuredContent。
 

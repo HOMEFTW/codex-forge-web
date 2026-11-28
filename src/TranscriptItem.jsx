@@ -2,6 +2,7 @@ import React,{useEffect,useMemo,useState} from 'react';
 import RichText,{CodeBlock,CopyButton,Diff,Media} from './RichText.jsx';
 import {diffLines,formatDuration,imageUrl,localReference,safeUrl,searchResults,statusText} from './render-data.js';
 import {messageText} from './history.js';
+import {assistantText} from './assistant-text.js';
 
 function Status({item}) {
  const status=item.status||(item.success===false?'failed':''),duration=item.durationMs??(item.completedAtMs&&item.startedAtMs?item.completedAtMs-item.startedAtMs:null);
@@ -65,13 +66,14 @@ function QuestionCards({questions,onCompose}) {
  return <div className="question-cards">{questions.map((q,i)=><section key={i} className="module-card"><strong>{q.title||q.question}</strong><div className="question-options">{q.options?.map((option,j)=>{const text=typeof option==='string'?option:option.label;return <button key={j} title="填入回复，确认后发送" onClick={()=>onCompose?.(`${q.title||q.question}\n${text}`)}>{text}</button>;})}</div><small className="module-muted">选择会填入输入框，确认后发送。</small></section>)}</div>;
 }
 
-export default function TranscriptItem({item:source,onRead,onFile,onOpenThread,onCompose,sources}) {
+export default function TranscriptItem({item:source,onRead,onFile,onOpenThread,onCompose,sources,streaming=false}) {
  const [detail,setDetail]=useState(null),[busy,setBusy]=useState(false),[error,setError]=useState('');
  useEffect(()=>{setDetail(null);setError('');},[source]);
- const item=detail?{...source,...detail}:source,text=messageText(item);
+ const item=detail?{...source,...detail}:source,text=item.type==='agentMessage'?assistantText(messageText(item),{streaming}):messageText(item);
  const file=(ref,preview)=>onFile(item,ref,preview);
  const read=async()=>{setBusy(true);setError('');try{setDetail(await onRead(item));}catch(e){setError(e.message+'；可在本机 Codex 查看完整内容。');}finally{setBusy(false);}};
  const expand=event=>{if(event.currentTarget===event.target&&event.currentTarget.open&&item.outputDeferred&&!busy&&!detail)void read();};
+ if(item.type==='agentMessage'&&!text.trim()&&!item.questions?.length&&!item.memoryCitation)return null;
  if(item.type==='userMessage')return <article className={'message user '+(item.optimistic?'pending':'')}><div className="user-bubble">{text}{item.content?.filter(c=>['image','localImage'].includes(c.type)).map((c,i)=><Media key={c.path||c.url||i} source={c.path||c.url} label="附加图片" onFile={file}/>)}{item.content?.filter(c=>['mention','skill'].includes(c.type)).map((c,i)=><span className="mention-chip" key={i}>@{c.name||c.path}</span>)}</div><div className="message-copy"><CopyButton text={text} label="复制用户消息"/></div></article>;
  if(item.type==='agentMessage')return <article className={'message assistant '+(item.phase==='commentary'?'commentary':'')}><RichText text={text} onFile={file} onOpenThread={onOpenThread} sources={sources}/>{item.questions?.length>0&&<QuestionCards questions={item.questions} onCompose={onCompose}/>}<div className="message-actions"><CopyButton text={text} label="复制回复"/></div>{item.memoryCitation&&<details className="memory-sources"><summary>参考了记忆</summary>{item.memoryCitation.entries?.map((entry,i)=><div className="memory-source" key={i}><code>{entry.path}:{entry.lineStart}{entry.lineEnd!==entry.lineStart?'–'+entry.lineEnd:''}</code><p>{entry.note}</p></div>)}{onOpenThread&&item.memoryCitation.threadIds?.map(id=><button key={id} onClick={()=>onOpenThread(id)}>打开来源聊天 ↗</button>)}</details>}</article>;
  if(item.type==='reasoning')return <details className="activity reasoning"><summary><span className="activity-dot"/>思考过程<Status item={item}/></summary><RichText text={item.summary?.map(x=>typeof x==='string'?x:x.text).join('\n\n')||item.summaryText||item.content?.map(x=>typeof x==='string'?x:x.text).join('\n\n')||item.reasoningText||'正在思考…'}/></details>;

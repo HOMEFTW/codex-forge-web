@@ -19,7 +19,7 @@
 - 命令/工具/思考卡片、文件差异、计划、搜索结果、图片、审批问答、HTML/Mermaid 及原生可视化预览。
 - 白天/黑夜主题、手机布局、每个聊天独立草稿、网页登录口令修改。
 
-网页覆盖主要聊天功能。工作树管理、终端、语音和插件管理等仍在桌面操作；MCP 的 `ui://` 专用界面提示到桌面打开，网页展示其文字和结构化结果。账户验证和部分 Codex Apps 接受操作也需要桌面确认。
+网页覆盖主要聊天功能。工作树管理、终端、语音和插件管理等仍在桌面操作；MCP 的 `ui://` 专用界面提示到桌面打开，网页展示其文字和结构化结果。支持审批桥的 API 6 宿主可转发 Computer Use 等 MCP 确认和本回合权限申请，网页按每条请求的 `remoteApproval` 能力显示按钮。账户验证等桌面专用请求会显示原因；旧宿主未接通审批时，网页会明确提示。
 
 ## 部署教程
 
@@ -324,6 +324,13 @@ npm test
 ```powershell
 $env:FORGE_NATIVE_CODEX='C:\path\to\Codex\app\resources\codex.exe'
 npm test
+```
+
+审批桥的隔离集成测试还可使用受支持版本的官方 `app-server-host.js`（从官方 ASAR 提取，夹具会核对 SHA）。未设置 `FORGE_NATIVE_HOST_MODULE` 时该用例跳过；需配套包含审批桥夹具的 Forge 源码：
+
+```powershell
+$env:FORGE_NATIVE_HOST_MODULE='C:\path\to\extracted\app-server-host.js'
+node --test tests/approval-integration.test.cjs
 ```
 
 原生测试使用隔离的数据目录和本地模型响应夹具，不调用付费模型。测试与本地模块预览仍需要兼容 API 6 的兄弟 Forge 源码。生产环境不要运行会创建测试设备连接的 `public-smoke.cjs`：中转当前只支持一台设备，它会替换已连接的桌面；优先使用上面的只读验收脚本。

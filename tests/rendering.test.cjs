@@ -5,6 +5,48 @@ const {default:Item,FileChanges,DataView,SearchResults}=load('TranscriptItem.jsx
 const {default:RichText}=load('RichText.jsx');
 const render=(Component,props)=>renderToStaticMarkup(React.createElement(Component,props));
 
+test('heartbeat notifications display their message without exposing control XML',()=>{
+ const text='Markdown 存档已验证非空。\n\n<heartbeat>\n<automation_id>ai</automation_id>\n<decision>NOTIFY</decision>\n<message>11 月 28 日 AI 日报已存档：**新模型**已发布。</message>\n</heartbeat>';
+ const html=render(Item,{item:{id:'heartbeat',type:'agentMessage',text}});
+ assert.match(html,/Markdown 存档已验证非空/);assert.doesNotMatch(html,/11 月 28 日 AI 日报已存档/);
+ assert.doesNotMatch(html,/&lt;heartbeat&gt;|automation_id|&lt;decision&gt;|&lt;message&gt;/);
+});
+
+test('heartbeat examples, malformed envelopes and ordinary user text remain visible',()=>{
+ const envelope='<heartbeat><automation_id>ai</automation_id><decision>NOTIFY</decision><message>示例</message></heartbeat>';
+ const fenced=render(Item,{item:{id:'example',type:'agentMessage',text:'```xml\n'+envelope+'\n```'}});
+ assert.match(fenced,/heartbeat/);assert.match(fenced,/automation_id/);
+ assert.match(render(Item,{item:{id:'incomplete',type:'agentMessage',text:'<heartbeat>\n保留尚未完成的消息'}}),/保留尚未完成的消息/);
+ assert.match(render(Item,{item:{id:'user',type:'userMessage',content:[{type:'text',text:envelope}]}}),/automation_id/);
+});
+
+test('display and copy use the same heartbeat message while preserving examples and escaping markup',async()=>{
+ const {assistantText}=await import('../src/assistant-text.js');
+ const notification='<heartbeat><automation_id>ai</automation_id><decision>NOTIFY</decision><message>更新内容\n\n<script>alert(1)</script></message></heartbeat>';
+ const example='```xml\n'+notification+'\n```';
+ assert.equal(assistantText(example),example);
+ assert.equal(assistantText('前文\n\n'+notification+'\n后文'),'前文\n\n后文');
+ const html=render(Item,{item:{id:'safe',type:'agentMessage',text:notification}});
+ assert.match(html,/更新内容/);assert.doesNotMatch(html,/<script>/);
+ const malformed=notification.replace('<decision>NOTIFY','<decision>UNKNOWN');
+ assert.equal(assistantText(malformed),malformed);
+});
+
+test('heartbeat projection handles CDATA, quiet decisions and partial streamed control blocks',async()=>{
+ const {assistantText}=await import('../src/assistant-text.js');
+ const notify='<heartbeat><decision>NOTIFY</decision><message><![CDATA[**更新**已完成。]]></message></heartbeat>';
+ assert.equal(assistantText(notify),'**更新**已完成。');
+ assert.match(render(Item,{item:{id:'cdata',type:'agentMessage',text:notify}}),/<strong>更新<\/strong>/);
+ const quiet='<heartbeat><decision>DONT_NOTIFY</decision><message>未发现新内容</message></heartbeat>';
+ assert.equal(assistantText(quiet),'');
+ assert.equal(render(Item,{item:{id:'quiet',type:'agentMessage',text:quiet}}),'');
+ assert.equal(assistantText('已有正文\n'+quiet),'已有正文');
+ assert.equal(assistantText('DONT_NOTIFY'),'DONT_NOTIFY','plain text without heartbeat context is preserved');
+ assert.equal(assistantText('正文\n<heart',{streaming:true}),'正文');
+ assert.equal(assistantText('正文\n<heartbeat>\n<decision>NOT',{streaming:true}),'正文');
+ assert.equal(assistantText(notify+'\n'+quiet),'','the last complete decision wins');
+});
+
 test('native conversation items render semantic cards, preserve values and never execute returned markup',()=>{
  const command=render(Item,{item:{id:'c',type:'commandExecution',command:'npm test',cwd:'D:\\Code',status:'completed',exitCode:0,durationMs:1234,aggregatedOutput:'16 tests passed'}});
  assert.match(command,/npm test/);assert.match(command,/16 tests passed/);assert.match(command,/1.2 秒/);assert.match(command,/退出码 0/);
