@@ -31,7 +31,7 @@ export function applyEvent(previous, event) {
   if(method==='item/commandExecution/terminalInteraction')return previous.map(item=>item.id===p.itemId?{...item,terminalInput:(item.terminalInput||'')+p.stdin}:item);
   if (method === 'item/started' || method === 'item/completed') {
     const clean = p.item?.type === 'userMessage' ? previous.filter(item => !item.optimistic) : previous;
-    return mergeItems(clean, [{...p.item,turnId:p.turnId,outputDeferred:false,...(method==='item/completed'?{summaryText:undefined,reasoningText:undefined,progressMessage:undefined}:{})}]);
+    return mergeItems(clean, [{...p.item,...(p.item?.type==='reasoning'?{status:method==='item/completed'?'completed':'inProgress'}:{}),turnId:p.turnId,outputDeferred:false,...(method==='item/completed'?{summaryText:undefined,reasoningText:undefined,progressMessage:undefined}:{})}]);
   }
   if(['item/reasoning/summaryTextDelta','item/reasoning/textDelta'].includes(method)){
     const field=method.includes('summaryText')?'summary':'content',index=p.summaryIndex??p.contentIndex??0;

@@ -17,3 +17,12 @@ test('deferred history crosses turns and item pages without losing output marker
  const next=await loadHistoryPage(call,'thread',first.nextCursor);assert.deepEqual(next.items.map(x=>x.item.id),['old','a']);assert.equal(next.nextCursor,null);
  for(const {method,p} of calls)if(method==='thread/items/list'){assert(p.turnId);assert.deepEqual(p.deferOutput,{commandExecution:true,mcpToolCall:true});}
 });
+
+test('reasoning item completion clears its running state before the whole turn finishes',async()=>{
+ const {applyEvent}=await import('../src/history.js');
+ const item={id:'reason',type:'reasoning',summary:[],content:[]};
+ const started=applyEvent([],{method:'item/started',params:{turnId:'turn',item}});
+ assert.equal(started[0].status,'inProgress');
+ const completed=applyEvent(started,{method:'item/completed',params:{turnId:'turn',item}});
+ assert.equal(completed[0].status,'completed');assert.equal(completed[0].turnId,'turn');
+});

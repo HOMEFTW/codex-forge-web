@@ -5,6 +5,23 @@ const {default:Item,FileChanges,DataView,SearchResults}=load('TranscriptItem.jsx
 const {default:RichText}=load('RichText.jsx');
 const render=(Component,props)=>renderToStaticMarkup(React.createElement(Component,props));
 
+test('empty reasoning shows a working placeholder only while that item is still running',()=>{
+ const item={id:'reasoning',type:'reasoning',summary:[],content:[]};
+ assert.doesNotMatch(render(Item,{item}),/正在思考/);
+ assert.match(render(Item,{item,streaming:true}),/正在思考/);
+ assert.doesNotMatch(render(Item,{item:{...item,completedAtMs:1234},streaming:true}),/正在思考/);
+ assert.doesNotMatch(render(Item,{item:{...item,status:'completed'},streaming:true}),/正在思考/);
+ assert.match(render(Item,{item:{...item,summary:['已核对结果。']}}),/已核对结果/);
+});
+
+test('file changes and turn diffs are collapsed until the reader expands them',()=>{
+ const html=render(Item,{item:{id:'change',type:'fileChange',status:'completed',changes:[{path:'test.js',kind:'add',diff:'const value = 1;'}]}});
+ assert.match(html,/^<details class="module-card change-card"/);assert.doesNotMatch(html,/<details[^>]*\sopen(?:=|\s|>)/);
+ assert.match(html,/修改了 1 个文件/);assert.match(html,/test.js/);
+ const turnDiff=render(Item,{item:{id:'diff',type:'turnDiff',diff:'@@ -1 +1 @@\n-old\n+new'}});
+ assert.match(turnDiff,/^<details class="module-card change-card"/);assert.doesNotMatch(turnDiff,/<details[^>]*\sopen(?:=|\s|>)/);
+});
+
 test('heartbeat notifications display their message without exposing control XML',()=>{
  const text='Markdown 存档已验证非空。\n\n<heartbeat>\n<automation_id>ai</automation_id>\n<decision>NOTIFY</decision>\n<message>11 月 28 日 AI 日报已存档：**新模型**已发布。</message>\n</heartbeat>';
  const html=render(Item,{item:{id:'heartbeat',type:'agentMessage',text}});

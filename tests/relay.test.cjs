@@ -32,6 +32,21 @@ test('login requires correct origin and password; sessions use HttpOnly and logo
  await fetch(f.url+'/api/logout',{method:'POST',headers:{Origin:f.origin,Cookie:cookie}});
  assert.equal(await rejectUpgrade(wsUrl,{Origin:f.origin,Cookie:cookie}),401);
 });
+test('locking via logout closes the browser session while the device and other logins stay connected',async t=>{
+ const f=await setup(t),cookie=(await f.login()).headers.get('set-cookie'),otherCookie=(await f.login()).headers.get('set-cookie');
+ const device=await f.connect('/ws/device',{Authorization:'Bearer '+f.deviceToken});
+ const browser=await f.connect('/ws/browser',{Origin:f.origin,Cookie:cookie});
+ const otherBrowser=await f.connect('/ws/browser',{Origin:f.origin,Cookie:otherCookie});
+ const closed=once(browser,'close');
+ const result=await fetch(f.url+'/api/logout',{method:'POST',headers:{Origin:f.origin,Cookie:cookie}});
+ assert.equal(result.status,200);assert.match(result.headers.get('set-cookie'),/Max-Age=0/);await closed;
+ assert.equal((await (await fetch(f.url+'/api/session',{headers:{Cookie:cookie}})).json()).authenticated,false);
+ assert.equal(device.readyState,WebSocket.OPEN);assert.equal(otherBrowser.readyState,WebSocket.OPEN);
+ assert.equal(await rejectUpgrade(f.url.replace('http','ws')+'/ws/browser',{Origin:f.origin,Cookie:cookie}),401);
+ assert.equal((await f.login('wrong-unlock-password')).status,401);
+ assert.equal((await f.login()).status,200);
+});
+
 test('device needs its own token; browser responses remain correlated across concurrent clients',async t=>{
  const f=await setup(t),base=f.url.replace('http','ws');
  assert.equal(await rejectUpgrade(base+'/ws/device',{Authorization:'Bearer invalid'}),401);

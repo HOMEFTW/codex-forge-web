@@ -1,0 +1,23 @@
+'use strict';
+const {test}=require('node:test'),assert=require('node:assert/strict'),crypto=require('node:crypto');
+const fs=require('node:fs'),path=require('node:path'),{once}=require('node:events'),{WebSocket}=require('ws');
+const {createTransferRelay}=require('./fixtures/transfer-relay.cjs');
+test('authenticated browser → real relay → packaged connector transfers binary files and authorized chat references',{timeout:20000},async t=>{
+ const h=await createTransferRelay({bundled:true});let ws;const pending=new Map();
+ t.after(async()=>{for(const p of pending.values())clearTimeout(p.timer);ws?.terminate();await h.close();});
+ const login=await fetch(h.url+'/api/login',{method:'POST',headers:{Origin:h.origin,'Content-Type':'application/json'},body:JSON.stringify({password:h.password})});assert.equal(login.status,200);
+ ws=new WebSocket(h.url.replace('http:','ws:')+'/ws/browser',{headers:{Origin:h.origin,Cookie:login.headers.get('set-cookie')}});
+ ws.on('message',bytes=>{const message=JSON.parse(bytes);if(message.type!=='reply')return;const p=pending.get(message.id);if(p){pending.delete(message.id);clearTimeout(p.timer);message.error?p.reject(Error(message.error.message)):p.resolve(message.result);}});await once(ws,'open');
+ const call=(method,params={})=>new Promise((resolve,reject)=>{const id=crypto.randomUUID(),timer=setTimeout(()=>reject(Error('Timed out '+method)),5000);pending.set(id,{resolve,reject,timer});ws.send(JSON.stringify({type:'call',id,method,params}));});
+ const {uploadFile,downloadFile}=await import('../src/transfer-client.js'),boot=await call('bootstrap');
+ assert.equal(boot.fileTransfer.version,1);const bytes=crypto.randomBytes(1048583);
+ const uploaded=await uploadFile(call,new File([bytes],'双向文件.zip'),boot.fileTransfer);
+ assert.deepEqual(fs.readFileSync(uploaded.path),bytes);assert.equal((await call('transfer/list')).files[0].id,uploaded.id);
+ const downloaded=await downloadFile(call,'transfer/read',{id:uploaded.id});assert.deepEqual(Buffer.from(await downloaded.blob.arrayBuffer()),bytes);
+ const params={threadId:'transfer-thread',turnId:'transfer-turn',itemId:'file-item',reference:h.reference};
+ assert.equal(await (await downloadFile(call,'attachment/read',params)).blob.text(),fs.readFileSync(h.reference,'utf8'));
+ await assert.rejects(call('attachment/read',{...params,reference:path.join(h.root,'connection.json')}),/未被/);
+ const controller=new AbortController();await assert.rejects(uploadFile(call,new File([bytes],'取消.bin'),boot.fileTransfer,{signal:controller.signal,onProgress:n=>{if(n>0)controller.abort();}}),{name:'AbortError'});
+ assert.equal(fs.readdirSync(path.join(h.root,'transfers')).length,1);
+ assert.equal(h.modelRequests(),0);
+});

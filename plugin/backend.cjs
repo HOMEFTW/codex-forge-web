@@ -3,10 +3,12 @@ const fs = require('node:fs'), path = require('node:path'), os = require('node:o
 const { AsyncResource } = require('node:async_hooks');
 const { WebSocket } = require('ws');
 const {readAttachment}=require('./attachments.cjs');
+const {createTransfers,capability}=require('./transfers.cjs');
 const CALLS = new Set(['model/list','project/list','thread/list','thread/read','thread/turns/list','thread/items/list','thread/items/read','thread/start','thread/resume','thread/fork','thread/name/set','thread/archive','thread/unarchive','turn/start','turn/steer','turn/interrupt']);
 const errorValue = error => ({ code: String(error.code || 'REQUEST_FAILED'), message: String(error.message || error).slice(0, 1500) });
 function createConnector(forge, options = {}) {
   const connectionFile = options.connectionFile || path.join(os.homedir(), '.codex', 'forge-web', 'connection.json');
+  const transfers=createTransfers(path.join(path.dirname(connectionFile),'transfers'));
   let config, socket, retry, stopped = false, connecting = false, cursor = 0, epoch = null, failure = null, controller;
   const completed = new Map(); let attempts = 0;
   const status = () => ({ connected: socket?.readyState === WebSocket.OPEN, configured: !!config?.url, url: config?.url || '', error: failure, apiVersion: 6 });
@@ -19,7 +21,8 @@ function createConnector(forge, options = {}) {
     return { url: url.origin, token: value.token };
   };
   async function dispatch(method, params) {
-    if (method === 'bootstrap') return forge.request('remoteChat.bootstrap', {});
+    if (method === 'bootstrap') return {...await forge.request('remoteChat.bootstrap', {}),fileTransfer:capability};
+    if (/^transfer\/(create|write|finish|cancel|list|read)$/.test(method)) return transfers[method.slice(9)](params||{});
     if (method === 'pending') return forge.request('remoteChat.pending', {});
     if (method === 'respond') return forge.request('remoteChat.respond', params);
     if (method === 'attachment/read') return readAttachment(forge,params);
@@ -82,7 +85,7 @@ function createConnector(forge, options = {}) {
       ws.on('close', () => { if (socket !== ws) return; connecting = false; controller?.abort(); socket = null; schedule(); });
     } catch (error) { connecting = false; failure = errorValue(error).message; schedule(); }
   });
-  async function stop() { stopped = true; clearTimeout(retry); controller?.abort(); const ws = socket; socket = null; ws?.close(1000, '插件已停用'); ws?.terminate(); connecting = false; }
+  async function stop() { stopped = true; clearTimeout(retry); controller?.abort(); transfers.stop(); const ws = socket; socket = null; ws?.close(1000, '插件已停用'); ws?.terminate(); connecting = false; }
   async function configure(value) {
     const next = validate(value); await stop();
     fs.mkdirSync(path.dirname(connectionFile), { recursive: true, mode: 0o700 });
