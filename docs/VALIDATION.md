@@ -127,3 +127,16 @@
 - transcript/rendering/thread-message/history 定向 22/22 通过，新增用例先复现收发消息未分组，再验证双向消息合并、普通输入与示例保留；日志 output/communication-fold-tests.log。
 - 浏览器 1440px/390px 验证双向历史默认折叠、运行中展开、完成通知收起、手动展开、来源/目标跳转和接收方历史折叠，最终回复仍可见；无 pageerror、无手机横向溢出。脚本 output/playwright/verify-communication-fold.cjs。
 - 已上线，HTTPS/CSP 与 11 静态资源 SHA 核验一致；app.js 为 2c16866ee5f5981458f9b1bcdaac36e69a832f2ec44812c4f569f03576bb8cb0，备份 /opt/forge-web/backups/web-update.lQ96c0。汇总 output/communication-fold-verification.json；connector 四 SHA 未变，正式客户端未改。
+
+## 2026-11-30 右侧面板三档宽度
+
+- 保留普通与加宽两档，新增占满会话列表右侧区域的第三档，按钮按普通→加宽→全宽→普通循环。左侧会话列表关闭时，全宽占满图标栏右侧区域；手机保持原全屏抽屉。
+- npm run build 成功。真实浏览器在 1600px 测得普通 560px、加宽 820px、全宽 1292px（左边缘紧邻 250px 会话列表）；关闭列表后全宽 1542px。1000px 下保留会话列表并占满剩余 692px，390px 手机抽屉无横向溢出。
+- 切换三档保留同一插件 iframe 的未保存输入及聊天草稿；恢复普通或关闭面板后聊天区恢复；全宽下打开子代理会恢复普通宽度以显示聊天。原画布展开/返回右栏按钮仍兼容。浏览器无 pageerror。脚本 output/playwright/verify-sidebar-widths.cjs，截图 sidebar-three-sizes-*.png。
+
+## 2026-11-30 左侧工具按钮调整
+
+- 移除左侧图标栏的 Forge 插件入口，保留聊天右上角插件入口。锁定网页从右上角移至获取截屏上方，手机侧栏同步顺序。
+- npm run build 成功；真实浏览器 1600px 与 390px 验证按钮顺序、锁屏后输入口令解锁和草稿保留，右上角插件可打开。390px / 320px 侧栏无横向溢出，无 pageerror；脚本 output/playwright/verify-nav-layout.cjs。
+- 手机底部改为两行：连接状态与刷新在第一行，锁屏、截屏、传输、主题、设置在第二行等宽排列；按钮最小点击高度 44px。移除原来将工具竖排挤入状态行的样式。390px / 320px 竖屏与 640×360 横屏均通过，桌面恢复后无重复按钮。最终构建后复验右侧三档、插件输入及聊天草稿保留通过。
+- 三档宽度与最终按钮布局已统一上线。HTTPS、iframe CSP 与 11 个静态文件 SHA 均核验一致；app.js 为 9a0ad458daf46479d10e19976b2c2c71341c9fd9d09c8b53823a0b0e2457ebb1，服务器备份 /opt/forge-web/backups/web-update.mzquBW。汇总 output/nav-layout-verification.json 与 sidebar-widths-verification.json；connector 四 SHA 未变，正式桌面未改。
