@@ -140,3 +140,19 @@
 - npm run build 成功；真实浏览器 1600px 与 390px 验证按钮顺序、锁屏后输入口令解锁和草稿保留，右上角插件可打开。390px / 320px 侧栏无横向溢出，无 pageerror；脚本 output/playwright/verify-nav-layout.cjs。
 - 手机底部改为两行：连接状态与刷新在第一行，锁屏、截屏、传输、主题、设置在第二行等宽排列；按钮最小点击高度 44px。移除原来将工具竖排挤入状态行的样式。390px / 320px 竖屏与 640×360 横屏均通过，桌面恢复后无重复按钮。最终构建后复验右侧三档、插件输入及聊天草稿保留通过。
 - 三档宽度与最终按钮布局已统一上线。HTTPS、iframe CSP 与 11 个静态文件 SHA 均核验一致；app.js 为 9a0ad458daf46479d10e19976b2c2c71341c9fd9d09c8b53823a0b0e2457ebb1，服务器备份 /opt/forge-web/backups/web-update.mzquBW。汇总 output/nav-layout-verification.json 与 sidebar-widths-verification.json；connector 四 SHA 未变，正式桌面未改。
+
+## 2026-11-30 多 API Key 来源配套（0.9.1 本地）
+
+- 模型菜单按来源选择，再点击模型生效；来源与模型同名时身份保持独立，来源名含分隔符可正确展示，同名来源加序号。当前选择与子代理历史使用目录友好名称；旧无 metadata 的 alias 只在显示层解析，调用保留完整 alias。
+- 新增 models 与 model-sources-integration 回归，覆盖默认与两个来源、分页、脱敏字段、完整 model/collaborationMode/effort/tier 原样传递，以及停用、删除和跨 Key 压缩错误不会代选或重试其他来源。新增历史友好名称渲染回归；连接路径经过最终 connector 与真实 Forge API manager/worker，原生上游为本地可控夹具。
+- npm run build 成功。完整 node --test --test-concurrency=2：86/86 通过、0 跳过；包含官方隔离 app-server 与本地 provider、原生审批 manager/router 和真实 Forge worker。环境使用已核验官方 26.1120.5083.0 CLI 与对应宿主模块；日志 output/model-sources-tests.log。首次完整运行的两项失败来自 package/panel 测试写死 0.9.0，改为读取宿主配置后已全量通过。
+- Playwright 1440px / 390px 验证：同一会话默认→Key1→Key2→默认、完整 alias、思考/速度按能力调整、来源名、历史名、失败草稿保留、停用/删除不代选、压缩错误提示及旧普通目录；无 pageerror 或手机横向溢出。脚本 output/playwright/verify-model-sources.cjs，截图 model-sources-{desktop,mobile}.png。
+- plugin.json 的版本与 Forge 兼容版本同步 0.9.1，API7及权限不变；backend、panel、notices 与前轮逐字一致。四 SHA 已冻结交付宿主本地候选包，记录 output/model-sources-plugin-sha256.json。
+- 本轮仅本地实现与隔离验证，推理使用合成替身或本机 provider，无真实计费请求；未部署公网、操作 Git、发布、安装或重启正式客户端。汇总 output/model-sources-verification.json。
+
+## 2026-11-30 0.9.1 网页部署
+
+- 按用户明确授权于香港时间 15:40 完成多来源网页更新，备份 /opt/forge-web/backups/web-update.Z6ROsJ；服务健康检查通过。复用已完成的 86/86 本地验证，部署前重建且四个 connector SHA 与已交付产物一致。
+- 公网 HTTPS、页面/插件预览 CSP 与 11 个静态资源 SHA 全部核验一致。app.js：0b7946faf8f11a13bd6daa60e0f1ab5482777188c0a9978f4d050698fa84163d；app.css：073bd0fb7ac71b34684e7eca8b1c5ff7c5a814d1f12dd3a0312c9df881855901。
+- 通过现有桌面连接只读验证 HTTPS 登录、安全 Cookie、WSS、API7 bootstrap、5 个模型和 50 条会话列表。当前目录未返回额外来源 alias 或 modelSource 元数据；多来源的生产使用仍需本机 0.9.1 与来源配置。零模型请求，正式桌面、配对及安装不变。
+- 汇总 output/model-sources-deployment-verification.json；源码提交与发行由宿主会话统一处理。

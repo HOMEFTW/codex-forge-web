@@ -1,6 +1,6 @@
 const {test}=require('node:test'),assert=require('node:assert/strict'),{buildSync}=require('esbuild'),vm=require('node:vm'),path=require('node:path');
 const React=require('react'),{renderToStaticMarkup}=require('react-dom/server');
-function load(file){const m={exports:{}};vm.runInNewContext(buildSync({entryPoints:[path.resolve(__dirname,'../src/'+file)],bundle:true,platform:'node',format:'cjs',write:false,external:['react']}).outputFiles[0].text,{module:m,exports:m.exports,require,URL,console});return m.exports;}
+function load(file){const m={exports:{}};vm.runInNewContext(buildSync({entryPoints:[path.resolve(__dirname,'../src/'+file)],bundle:true,platform:'node',format:'cjs',write:false,external:['react']}).outputFiles[0].text,{module:m,exports:m.exports,require,URL,console,TextDecoder,atob});return m.exports;}
 const {default:Item,FileChanges,DataView,SearchResults}=load('TranscriptItem.jsx');
 const {default:RichText}=load('RichText.jsx');
 const render=(Component,props)=>renderToStaticMarkup(React.createElement(Component,props));
@@ -143,4 +143,10 @@ test('streamed plan, indexed reasoning, progress and final native items remain a
  event('item/started',{item:{id:'f',type:'fileChange',status:'inProgress',changes:[]}});event('item/fileChange/patchUpdated',{itemId:'f',changes:[{path:'test.js',kind:{type:'add'},diff:'+test'}]});assert.equal(items.find(i=>i.id==='f').changes[0].path,'test.js');
  assert.match(render(Item,{item:{id:'plan',type:'turnPlan',plan:[{step:'处理',status:'inProgress'}]}}),/◉/);
  const {unwrapItem}=await import('../src/history.js');assert.equal(unwrapItem({item:{id:'c'},startedAtMs:100,completedAtMs:300}).completedAtMs,300);
+});
+
+test('agent history uses model catalog source labels and never shows the invocation alias',()=>{
+ const id='forge-source/'+'a'.repeat(24)+'/'+Buffer.from('gpt-6.2-sol').toString('base64url');
+ const html=render(Item,{models:[{id,model:id,displayName:'工作 · 上海 · gpt-6.2-sol',modelSource:{id:'a'.repeat(24),name:'工作 · 上海',model:'gpt-6.2-sol'}}],item:{id:'agent-model',type:'collabAgentToolCall',tool:'spawnAgent',status:'completed',receiverThreadIds:['B'],agentsStates:{B:{status:'completed'}},model:id}});
+ assert.match(html,/工作 · 上海 · gpt-6.2-sol/);assert.doesNotMatch(html,/forge-source\//);
 });
