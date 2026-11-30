@@ -91,12 +91,16 @@ function createRelay(config) {
         return json(res, 200, { authenticated: false }, { 'Set-Cookie': cookie('', 0) });
       }
       if (req.method !== 'GET' && req.method !== 'HEAD') return json(res, 405, { error: '方法不支持' });
-      const assets = { '/': 'index.html', '/index.html': 'index.html', '/app.js': 'app.js', '/app.css': 'app.css', '/favicon.svg': 'favicon.svg', '/THIRD-PARTY-NOTICES.txt':'THIRD-PARTY-NOTICES.txt', '/render.html':'render.html', '/render.js':'render.js', '/render.css':'render.css', '/mermaid.js':'mermaid.js' };
+      const assets = { '/': 'index.html', '/index.html': 'index.html', '/app.js': 'app.js', '/app.css': 'app.css', '/favicon.svg': 'favicon.svg', '/THIRD-PARTY-NOTICES.txt':'THIRD-PARTY-NOTICES.txt', '/render.html':'render.html', '/render.js':'render.js', '/render.css':'render.css', '/mermaid.js':'mermaid.js', '/plugin-frame.html':'plugin-frame.html','/plugin-frame.js':'plugin-frame.js' };
       const name = assets[url.pathname];
       if (!name) return json(res, 404, { error: '未找到' });
       if(name==='render.html'){
         res.removeHeader('X-Frame-Options');
         res.setHeader('Content-Security-Policy', "sandbox allow-scripts; default-src 'none'; script-src 'self' 'unsafe-inline' https://cdnjs.cloudflare.com https://esm.sh https://cdn.jsdelivr.net https://unpkg.com https://persistent.oaistatic.com/plugins/visualize/; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://fonts.bunny.net; img-src data: blob: https:; media-src data: blob:; font-src https://fonts.gstatic.com https://fonts.bunny.net; connect-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'");
+      }
+      if(name==='plugin-frame.html'){
+        res.removeHeader('X-Frame-Options');
+        res.setHeader('Content-Security-Policy', "sandbox allow-scripts allow-forms allow-modals; default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; media-src data: blob:; font-src data:; connect-src 'none'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'");
       }
       const file = path.join(config.webRoot || path.join(__dirname, '../web'), name);
       const data = fs.readFileSync(file), type = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.txt':'text/plain; charset=utf-8' }[path.extname(file)];
@@ -123,7 +127,8 @@ function createRelay(config) {
             const entry = pending.get(msg.id); if (!entry) return;
             clearTimeout(entry.timer); pending.delete(msg.id); send(entry.ws, { ...msg, id: entry.clientId });
           } else if (msg.type === 'event' || msg.type === 'reset') {
-            for (const browser of browsers.values()) send(browser, msg);
+            if (msg.clientId) send(browsers.get(msg.clientId), msg);
+            else for (const browser of browsers.values()) send(browser, msg);
           }
         });
         ws.on('close', () => {
@@ -148,11 +153,11 @@ function createRelay(config) {
           if (!device || device.readyState !== WebSocket.OPEN) return send(ws, { type: 'reply', id: msg.id, error: { code: 'DEVICE_OFFLINE', message: '本机 Codex 未连接' } });
           if (pending.size >= 128) return send(ws, { type: 'reply', id: msg.id, error: { code: 'BUSY', message: '请求过多' } });
           const id = crypto.randomUUID();
-          const timer = setTimeout(() => { pending.delete(id); send(ws, { type: 'reply', id: msg.id, error: { code: 'TIMEOUT', message: '请求超时，请核对聊天记录后重试' } }); }, 90000);
+          const timer = setTimeout(() => { pending.delete(id); send(ws, { type: 'reply', id: msg.id, error: { code: 'TIMEOUT', message: '请求超时，请核对聊天记录后重试' } }); }, msg.method==='prediction'&&msg.params?.action==='ready'?140000:90000);
           pending.set(id, { ws, clientId: msg.id, timer });
-          send(device, { type: 'call', id, method: msg.method, params: msg.params || {}, requestId: msg.id });
+          send(device, { type: 'call', id, method: msg.method, params: msg.params || {}, clientId:client, requestId:client+':'+msg.id });
         });
-        ws.on('close', () => { browsers.delete(client); for (const [id, entry] of pending) if (entry.ws === ws) { clearTimeout(entry.timer); pending.delete(id); } });
+        ws.on('close', () => { browsers.delete(client); send(device,{type:'browser/closed',clientId:client}); for (const [id, entry] of pending) if (entry.ws === ws) { clearTimeout(entry.timer); pending.delete(id); } });
         ws.on('error', () => {});
       });
     } else reject('404 Not Found');

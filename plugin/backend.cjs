@@ -10,8 +10,8 @@ function createConnector(forge, options = {}) {
   const connectionFile = options.connectionFile || path.join(os.homedir(), '.codex', 'forge-web', 'connection.json');
   const transfers=createTransfers(path.join(path.dirname(connectionFile),'transfers'));
   let config, socket, retry, stopped = false, connecting = false, cursor = 0, epoch = null, failure = null, controller;
-  const completed = new Map(); let attempts = 0;
-  const status = () => ({ connected: socket?.readyState === WebSocket.OPEN, configured: !!config?.url, url: config?.url || '', error: failure, apiVersion: 6 });
+  const completed = new Map(), predictionViews = new Set(), pluginClients = new Set(); let attempts = 0;
+  const status = () => ({ connected: socket?.readyState === WebSocket.OPEN, configured: !!config?.url, url: config?.url || '', error: failure, apiVersion: 7 });
   const send = value => { if (socket?.readyState === WebSocket.OPEN) { if (socket.bufferedAmount > 8 * 1024 * 1024) socket.close(1013); else socket.send(JSON.stringify(value)); } };
   const validate = value => {
     const url = new URL(value.url);
@@ -20,10 +20,37 @@ function createConnector(forge, options = {}) {
     if (typeof value.token !== 'string' || value.token.length < 32 || value.token.length > 256) throw Error('设备连接令牌无效');
     return { url: url.origin, token: value.token };
   };
-  async function dispatch(method, params) {
-    if (method === 'bootstrap') return {...await forge.request('remoteChat.bootstrap', {}),fileTransfer:capability};
+  async function closePrediction(clientId) {
+    if (!predictionViews.delete(clientId)) return;
+    await forge.request('remoteChat.prediction',{action:'close',clientId}).catch(()=>{});
+  }
+  const closePredictions=()=>Promise.all([...predictionViews].map(closePrediction));
+  async function closePlugins(clientId) {
+    if(!pluginClients.delete(clientId))return;
+    await forge.request('remoteChat.plugins',{action:'close',clientId}).catch(()=>{});
+  }
+  const closePluginClients=()=>Promise.all([...pluginClients].map(closePlugins));
+  async function dispatch(method, params, clientId) {
+    if (method === 'bootstrap') {
+      const boot=await forge.request('remoteChat.bootstrap', {});
+      if(boot.promptPrediction&&!clientId)boot.promptPrediction={...boot.promptPrediction,state:'unavailable',reason:'请更新网页中转服务以使用提示词预测'};
+      if(boot.webPlugins&&!clientId)boot.webPlugins={version:1,state:'unavailable',reason:'请更新网页中转服务以使用插件'};
+      return {...boot,fileTransfer:capability};
+    }
+    if (method === 'prediction') {
+      if(typeof clientId!=='string'||!/^[a-f0-9-]{36}$/.test(clientId))throw Error('请更新网页中转服务以使用提示词预测');
+      if(params?.action==='close'){await closePrediction(clientId);return {closed:true};}
+      predictionViews.add(clientId);
+      return forge.request('remoteChat.prediction',{...params,clientId});
+    }
+    if(method==='plugins'){
+      if(typeof clientId!=='string'||!/^[a-f0-9-]{36}$/.test(clientId))throw Error('请更新网页中转服务以使用插件');
+      pluginClients.add(clientId);
+      return forge.request('remoteChat.plugins',{...params,clientId});
+    }
     if (/^transfer\/(create|write|finish|cancel|list|read)$/.test(method)) return transfers[method.slice(9)](params||{});
     if (method === 'pending') return forge.request('remoteChat.pending', {});
+    if (method === 'screenshot') return forge.request('remoteChat.screenshot', params);
     if (method === 'respond') return forge.request('remoteChat.respond', params);
     if (method === 'attachment/read') return readAttachment(forge,params);
     if (!CALLS.has(method)) throw Object.assign(Error('不支持的聊天操作'), { code: 'METHOD_NOT_FOUND' });
@@ -50,7 +77,11 @@ function createConnector(forge, options = {}) {
         if (signal.aborted) break;
         cursor = page.cursor; epoch = page.connectionEpoch;
         if (page.reset) send({ type: 'reset' });
-        for (const event of page.events) send({ type: 'event', event });
+        for (const event of page.events) {
+          if(['promptPrediction/update','webPlugins/event','webPlugins/invalidated'].includes(event.method)) {
+            if(predictionViews.has(event.params?.clientId)||pluginClients.has(event.params?.clientId))send({type:'event',event,clientId:event.params.clientId});
+          } else send({ type: 'event', event });
+        }
       }
     } catch (error) { if (!signal.aborted) { failure = errorValue(error).message; socket?.close(1011, '宿主事件连接中断'); } }
   }
@@ -72,20 +103,21 @@ function createConnector(forge, options = {}) {
       ws.on('open', () => { connecting = false; attempts = 0; failure = null; controller = new AbortController(); void events(controller.signal); });
       ws.on('message', bytes => {
         let message; try { message = JSON.parse(bytes.toString()); } catch { ws.close(1007); return; }
+        if(message.type==='browser/closed'){void closePrediction(message.clientId);void closePlugins(message.clientId);return;}
         if (message.type !== 'call') return;
-        const { id, requestId, method, params } = message;
-        const signature = crypto.createHash('sha256').update(JSON.stringify({ method, params })).digest('hex');
+        const { id, requestId, method, params, clientId } = message;
+        const signature = crypto.createHash('sha256').update(JSON.stringify({ method, params, clientId })).digest('hex');
         const previous = completed.get(requestId);
         if (previous && previous.signature !== signature) return send({ type:'reply', id, error:{code:'REQUEST_ID_CONFLICT',message:'重复请求内容不一致'} });
-        const promise = previous?.promise || dispatch(method, params).then(result => ({result}), error => ({error:errorValue(error)}));
+        const promise = previous?.promise || dispatch(method, params, clientId).then(result => ({result}), error => ({error:errorValue(error)}));
         if (!previous) { completed.set(requestId, { signature, promise }); if (completed.size > 256) completed.delete(completed.keys().next().value); }
         promise.then(value => { if (socket === ws) send({ type: 'reply', id, ...value }); });
       });
       ws.on('error', error => { failure = error.code === 'UNABLE_TO_VERIFY_LEAF_SIGNATURE' ? 'HTTPS 证书验证失败' : error.message; });
-      ws.on('close', () => { if (socket !== ws) return; connecting = false; controller?.abort(); socket = null; schedule(); });
+      ws.on('close', () => { if (socket !== ws) return; connecting = false; controller?.abort(); socket = null; void closePredictions(); void closePluginClients(); schedule(); });
     } catch (error) { connecting = false; failure = errorValue(error).message; schedule(); }
   });
-  async function stop() { stopped = true; clearTimeout(retry); controller?.abort(); transfers.stop(); const ws = socket; socket = null; ws?.close(1000, '插件已停用'); ws?.terminate(); connecting = false; }
+  async function stop() { stopped = true; clearTimeout(retry); controller?.abort(); transfers.stop(); const ws = socket; socket = null; ws?.close(1000, '插件已停用'); ws?.terminate(); connecting = false; await Promise.all([closePredictions(),closePluginClients()]); }
   async function configure(value) {
     const next = validate(value); await stop();
     fs.mkdirSync(path.dirname(connectionFile), { recursive: true, mode: 0o700 });

@@ -5,7 +5,7 @@ export const safeUrl = value => {
 };
 export const imageUrl = value => safeUrl(value) || (/^data:image\/(?:png|jpeg|gif|webp|avif);base64,/i.test(value || '') ? value : null);
 export const formatDuration = ms => ms == null ? '' : ms < 1000 ? `${ms} ms` : ms < 60000 ? `${(ms / 1000).toFixed(1)} 秒` : `${Math.floor(ms / 60000)} 分 ${Math.round(ms % 60000 / 1000)} 秒`;
-export const statusText = status => ({inProgress:'进行中',completed:'已完成',failed:'失败',declined:'已拒绝',interrupted:'已停止',cancelled:'已取消',pending:'待处理',in_progress:'进行中',running:'进行中',errored:'失败',shutdown:'已结束'})[status] || status || '';
+export const statusText = status => ({active:'正在运行',idle:'已就绪',notLoaded:'未加载',systemError:'系统错误',inProgress:'进行中',completed:'已完成',failed:'失败',declined:'已拒绝',interrupted:'已停止',cancelled:'已取消',pending:'待处理',in_progress:'进行中',running:'进行中',errored:'失败',shutdown:'已结束'})[status] || status || '';
 
 export function diffLines(diff = '', changeKind) {
  // Native add/delete entries contain the complete file, without unified-diff prefixes.

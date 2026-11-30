@@ -2,7 +2,7 @@
 
 ## 可重复验证
 
-构建仅需本仓库；完整测试需要兼容 API 6 的 `codex-forge` 源码放在同一父目录。详细命令见 [README 开发与验证](../README.md#开发与验证)。
+构建仅需本仓库；完整测试需要兼容 API 7 的 `codex-forge` 源码放在同一父目录。详细命令见 [README 开发与验证](../README.md#开发与验证)。
 
 - `npm run build`：构建网页、内置插件及中转。
 - `npm test`：Node 测试。未配置 FORGE_NATIVE_CODEX 时，真实 app-server 用例跳过。
@@ -88,3 +88,35 @@
 - 构建及7项传输/最终bundle真实relay测试通过。新增回归覆盖含空格/百分号/井号/方括号的文件路径在消息引用中可还原，以及图片输入类型。
 - Chromium实际文件选择批量上传 ZIP、PDF、PNG，验证自动加入附件、传输面板可下载且SHA一致、上传完成前禁止提前发送、上传中切换聊天后附件仍留原草稿。桌面及390px手机按钮在外观按钮正上方；360px/390px无横向溢出，无pageerror。
 - 此次只修改前端和说明，插件四文件摘要保持0.8.2冻结值，沿用之前真实生产文件链路验收。
+
+
+## 2026-11-30 API 7、右侧栏与截屏
+
+- 当前目标为 Forge 0.9.0 / API 7。内置网页聊天增加 web.register / web-plugins v1、desktop.capture / desktop-screenshot v1，移除独立侧栏声明，仍默认停用并要求桌面审阅。
+- 最终 Node 全套 70/70 通过，0 跳过。设置 FORGE_NATIVE_CODEX 为已核验的 26.1120.5083.0 官方 CLI、FORGE_NATIVE_HOST_MODULE 为对应官方 host 模块；原生测试使用隔离数据与本地响应。验证包含真实 ForgeAPI5→BackendManager→worker→RemoteChat 的预测、插件、截图桥，没有付费模型请求。
+- 预测控制器及两个集成测试验证共享采样、独立取消、context 返回后持久上下文、定向事件和身份覆盖。Chromium 验证 Tab/手机点击仅填草稿、Enter 不发送未接受建议、Esc、迟到结果、合成 IME、390px 布局、锁定释放。未测试物理 IME 或真实在线模型预测质量。
+- API7 插件资源校验完整 SHA-256，独立 opaque iframe 不具备网络或表单导航。真实浏览器打开10个内置页面和1个第三方 SDK 示例，360px 均无横向溢出，无 pageerror。记忆创建/编辑/读回/原生 confirm 删除、待办完成及 personal/chat 范围、画布创建/编辑/重开选择恢复、三个设置页保存/读回/恢复、第三方存储/后台/跨标签同聊天事件、停用撤销及关闭句柄释放通过。
+- 右侧栏支持子代理/插件切换、电脑并排和宽度切换、手机抽屉。子代理显式查询 sourceKinds、ancestorThreadId 以及已归档/当前两路分页；本地测试覆盖主子关系、旧source结构、fork不误判、缺父记录、嵌套排序。浏览器验证跨会话通信正文、返回父会话、嵌套与归档子代理，后台启动/结束同步左、右状态，无需点击后台会话；较迟的列表响应不会抹去实时状态。
+- 截屏经鉴权网页→中转→最终 connector→真实 worker→DesktopScreenshot 服务验证。浏览器使用标注为合成的有效 JPEG，验证解码、放大、下载字节SHA一致、桌面/手机按钮顺序、关闭丢弃迟到结果、断线不重试、锁定清除和解锁恢复。没有读取实际用户桌面；正式主屏捕获需安装配套客户端后验收。
+- 此轮无 Git 提交、推送或发行操作；正式桌面安装和配对由宿主任务负责，尚未切换到本轮预览包。公网资源状态另在完成部署后记录。
+
+- 香港时间 2026-11-30 10:04 已更新现有服务器的 web + relay 并保留旧程序/配置备份；服务健康检查通过，现有正式 API6 设备自动恢复连接。HTTPS 登录、5个模型、50条会话列表页、指定会话/回合/消息历史及 pending 的只读验收通过，发送模型请求为0。API7新能力尚未在正式桌面启用，仍待完整配套客户端切换。
+- 公网11个静态资源与最终本地构建SHA逐项一致，HTTPS证书验证及预览/插件iframe专用CSP检查通过。
+- 宿主会话回传最终截图版全套710/710通过，四个网页插件产物摘要已核验合入。官方运行时的最小及完整隔离客户端截图探针均在业务脚本前退出，未读取或保存真实桌面图片；这尚不能确认Windows实屏采集。配套安装包因宿主另行整合离线插件而继续准备，本轮不提供旧预览包作为最终安装候选。
+
+## 2026-11-30 会话列表、通信方向及过程折叠修复
+
+- 左侧最近、项目、搜索和归档统一只请求交互会话，额外按子代理元数据过滤；右侧仍保留分层子代理列表。Guardian 与其他子代理打开时使用 thread/read + 分页历史，不再自动 thread/resume。
+- 通信卡片区分接收/发送，显示来源或目标与“本会话”的方向；目标为当前会话时不再显示“发往其他会话”。两正式会话只读检查记录了字段和方向，未发模型请求；不据此声称复现了用户截图的具体历史条目。
+- 已完成回合的中间过程默认折叠；运行时展开，完成通知后收起，用户可再次展开。最终回复、用户消息、通信卡片及审批仍直接可见，旧历史无 phase 的回复保持可见。
+- SDK panels.close 只允许关闭当前面板 ID；网页 capabilities 投影仅去掉该本地动作的 denied 项，其余桌面限制不变。真实 SDK/iframe 验证错误 ID 被拒绝、正确关闭后宿主 handle 数回到 0。
+- npm run build 成功；完整 node --test --test-concurrency=2：78/78 通过，0 跳过，包含官方隔离 app-server、本地 provider 与真实宿主 worker。日志 output/web-fixes-tests.log。
+- 浏览器桌面 1440px / 手机 390px 通过：主会话列表无子代理、Guardian 只读历史、右侧嵌套归档子代理、后台转圈状态、收发方向、过程自动/手动收起和最终回复保留；无 pageerror、手机无横向溢出。截图及脚本 output/playwright/verify-subagent-fixes.cjs、turn-process-collapsed-*.png。
+- 上线后 HTTPS/CSP 及 11 个静态资源 SHA 与本地构建一致；正式连接只读验证主会话第一页 50 条、子代理 0 条、模型请求 0。当时没有活动 Guardian 记录可复验，Guardian 错误的修复证据为原生形状夹具和真实浏览器，不声称对当次截图会话完成生产复现。服务器备份 /opt/forge-web/backups/web-update.BWiiar；汇总 output/web-fixes-verification.json。冻结 connector 四文件逐 SHA 未变，未修改正式客户端。
+
+## 2026-11-30 调试截图折叠修复
+
+- 原生 imageView 表示 Codex 查看过的图片，已加入中间过程类型；用户上传图片与最终回复中的图片保持直接展示。
+- 新增回归先复现调试截图落在过程之外，修复后 transcript/rendering/history/web-plugins-integration 共 21/21 通过，日志 output/debug-image-fold-tests.log。复用上一轮 78/78 全量证据，本次没有重复声明全量测试。
+- 真实浏览器 1440px/390px 验证：已完成历史截图默认隐藏、运行时可见、完成事件后隐藏、重新展开可解码显示 960×540 合成测试图，最终回复可见，手机无横向溢出，无 pageerror。脚本 output/playwright/verify-debug-image-fold.cjs。此验证不涉及真实桌面采集。
+- 已上线并核验 HTTPS/CSP 与 11 个静态文件 SHA；app.js 为 8a185ceff6f93e41f1cd2b925b21e9bb8ae5977ff9291df1b2f9f434b754bd24，服务器备份 /opt/forge-web/backups/web-update.csPXfs。connector 四文件 SHA 未变，未修改正式桌面或配对。汇总 output/debug-image-fold-verification.json。

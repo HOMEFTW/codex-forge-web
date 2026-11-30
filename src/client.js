@@ -26,7 +26,7 @@ export class ChatClient {
     if (this.socket?.readyState !== WebSocket.OPEN) return Promise.reject(Error('网页尚未连接'));
     const id = crypto.randomUUID();
     return new Promise((resolve, reject) => {
-      const timer = setTimeout(() => { this.pending.delete(id); reject(Error('请求超时，请刷新聊天核对结果。')); }, 95000);
+      const timer = setTimeout(() => { this.pending.delete(id); reject(Error('请求超时，请刷新聊天核对结果。')); }, method==='prediction'&&params.action==='ready'?145000:95000);
       this.pending.set(id, {resolve,reject,timer});
       this.socket.send(JSON.stringify({type:'call',id,method,params}));
     });

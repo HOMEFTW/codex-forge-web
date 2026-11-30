@@ -62,3 +62,17 @@ test('project history respects search and archive filters, and all-projects stay
  assert.deepEqual(all.data.map(t=>t.id),['legacy','explicit','other-project']);
  assert(!Object.hasOwn(f.calls.at(-1),'projectId'));assert(!Object.hasOwn(f.calls.at(-1),'cwd'));
 });
+
+test('recent and project lists only request interactive sources',async()=>{
+ const {loadThreadPage}=await import('../src/thread-list.js');const f=nativeList([]);
+ await loadThreadPage(f.call,{});await loadThreadPage(f.call,{project});
+ for(const params of f.calls)assert.deepEqual(params.sourceKinds,['cli','vscode','exec','appServer','unknown']);
+});
+
+test('descendants merge archived and current agent pages without project filters',async()=>{
+ const {loadThreadPage}=await import('../src/thread-list.js');const calls=[];
+ const result=await loadThreadPage(async(_method,p)=>{calls.push(p);return {data:[{id:p.archived?'old-child':'live-child',updatedAt:p.archived?1:2}]};},{ancestorThreadId:'A'});
+ assert.deepEqual(result.data.map(t=>t.id),['live-child','old-child']);assert.equal(result.nextCursor,null);
+ assert.equal(calls.length,2);assert(calls.some(p=>p.archived));assert(calls.some(p=>!p.archived));
+ for(const p of calls){assert.equal(p.ancestorThreadId,'A');assert.deepEqual(p.sourceKinds,['subAgentThreadSpawn']);assert(!('projectId'in p));}
+});

@@ -20,6 +20,13 @@ test('interactive preview has its own opaque sandbox while the chat keeps strict
  const policy=preview.headers.get('content-security-policy');assert.match(policy,/sandbox allow-scripts;/);assert.doesNotMatch(policy,/allow-same-origin|allow-top-navigation|allow-forms/);assert.match(policy,/connect-src 'none'/);assert.match(policy,/frame-src 'none'/);assert.match(policy,/form-action 'none'/);assert.match(policy,/frame-ancestors 'self'/);
  const cached=await fetch(f.url+'/render.html',{headers:{'If-None-Match':preview.headers.get('etag')}});assert.equal(cached.status,304);assert.equal(await cached.text(),'');
 });
+
+test('registered plugins have a separate opaque frame with form events and modals but no network or form navigation',async t=>{
+ const f=await setup(t),response=await fetch(f.url+'/plugin-frame.html');assert.equal(response.status,200);
+ const csp=response.headers.get('content-security-policy');assert.match(csp,/sandbox allow-scripts allow-forms allow-modals/);assert.doesNotMatch(csp,/allow-same-origin|allow-top-navigation|https:/);assert.match(csp,/form-action 'none'/);assert.match(csp,/connect-src 'none'/);assert.match(csp,/frame-src 'none'/);
+ assert.equal(response.headers.get('x-frame-options'),null);
+ assert.equal((await fetch(f.url+'/plugin-frame.js')).status,200);
+});
 async function rejectUpgrade(url,headers){return new Promise(resolve=>{const ws=new WebSocket(url,{headers});ws.on('unexpected-response',(_,res)=>{resolve(res.statusCode);ws.terminate();});ws.on('error',()=>{});});}
 test('login requires correct origin and password; sessions use HttpOnly and logout revokes them',async t=>{
  const f=await setup(t);
@@ -71,4 +78,20 @@ test('disconnect reports uncertain delivery and disables sends instead of replay
  let reply;for(let i=0;i<3;i++){const value=await next();if(value.type==='reply'){reply=value;break;}}
  assert.equal(reply.error.code,'DEVICE_OFFLINE');
  browser.send(JSON.stringify({type:'call',id:'offline',method:'thread/list'}));let value;do{value=await next();}while(value.type!=='reply');assert.equal(value.error.code,'DEVICE_OFFLINE');
+});
+
+test('prediction browser identity is assigned by relay, isolated across tabs, and released on disconnect',{timeout:5000},async t=>{
+ const f=await setup(t),device=await f.connect('/ws/device',{Authorization:'Bearer '+f.deviceToken}),next=messages(device);
+ const cookie=(await f.login()).headers.get('set-cookie');
+ const a=await f.connect('/ws/browser',{Origin:f.origin,Cookie:cookie}),b=await f.connect('/ws/browser',{Origin:f.origin,Cookie:cookie});
+ a.send(JSON.stringify({type:'call',id:'same-id',clientId:'spoofed',requestId:'spoofed',method:'prediction',params:{action:'status'}}));
+ b.send(JSON.stringify({type:'call',id:'same-id',method:'prediction',params:{action:'status'}}));
+ let first=await next();if(first.type==='ready')first=await next();const second=await next();
+ assert.match(first.clientId,/^[a-f0-9-]{36}$/);assert.notEqual(first.clientId,second.clientId);assert.notEqual(first.requestId,second.requestId);
+ const nextA=messages(a);let receivedByB=false;b.on('message',v=>{if(JSON.parse(v).type==='event')receivedByB=true;});
+ device.send(JSON.stringify({type:'event',clientId:first.clientId,event:{method:'prediction/updated',params:{text:'draft only'}}}));
+ assert.equal((await nextA()).event.params.text,'draft only');
+ const closed=once(a,'close');a.close();await closed;
+ assert.deepEqual(await next(),{type:'browser/closed',clientId:first.clientId});
+ assert.equal(receivedByB,false);
 });

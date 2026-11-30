@@ -47,7 +47,7 @@ async function main() {
       socket.send(JSON.stringify({ type: 'call', id, method, params }));
     });
     const bootstrap = await call('bootstrap');
-    assert.equal(bootstrap.apiVersion, 6);
+    assert([6,7].includes(bootstrap.apiVersion), 'Expected supported Forge API 6 or 7');
     assert.equal(bootstrap.connected, true);
     assert(bootstrap.methods.includes('thread/items/read'));
     const models = await call('model/list', { limit: 100 });
@@ -69,7 +69,7 @@ async function main() {
       knownThreadRead: true, historyItemCount: items.data.length,
       historyItemTypes: [...new Set(items.data.map(value => (value.item || value).type))],
       pendingRequestCount: approvals.requests.length,
-      passed: ['https-login-secure-cookie', 'existing-desktop-wss', 'api6-bootstrap', 'models', 'real-thread-list', 'known-thread-read', 'real-turn-history', 'real-item-history', 'pending-requests'],
+      passed: ['https-login-secure-cookie', 'existing-desktop-wss', 'api'+bootstrap.apiVersion+'-bootstrap', 'models', 'real-thread-list', 'known-thread-read', 'real-turn-history', 'real-item-history', 'pending-requests'],
       modelRequestsSent: 0
     };
     fs.writeFileSync(path.join(root, 'output/desktop-verification.json'), JSON.stringify(result, null, 2) + '\n');

@@ -8,7 +8,7 @@ test('built panel runs the real SDK and wires all connection buttons to the host
  t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
  const bundledRoot=path.join(root,'bundled');fs.mkdirSync(bundledRoot);
  fs.cpSync(path.resolve(__dirname,'../dist/plugin'),path.join(bundledRoot,'forge.web-chat'),{recursive:true});
- const registry=new ForgeRegistry({root:path.join(root,'data'),bundledRoot,versions:{forge:'0.8.0',codex:'26.1120.5083.0',apiVersion:6}});
+ const registry=new ForgeRegistry({root:path.join(root,'data'),bundledRoot,versions:{forge:'0.9.0',codex:'26.1120.5083.0',apiVersion:7}});
  registry.setEnabled('forge.web-chat',true);registry.recordReview('forge.web-chat');
  const response=pluginResponse(registry,'codex-forge://plugin/forge.web-chat/main');
  assert.equal(response.status,200);

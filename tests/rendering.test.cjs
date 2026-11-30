@@ -5,6 +5,20 @@ const {default:Item,FileChanges,DataView,SearchResults}=load('TranscriptItem.jsx
 const {default:RichText}=load('RichText.jsx');
 const render=(Component,props)=>renderToStaticMarkup(React.createElement(Component,props));
 
+test('received delegation and outgoing MCP prompts show readable conversation messages without opening tool details',()=>{
+ const encoded='<codex_delegation><source_thread_id>source-A</source_thread_id><input>请核对 &lt;button&gt; &amp; 返回结果</input></codex_delegation>';
+ const incoming=render(Item,{threadId:'target-B',threads:[{id:'source-A',name:'发送方聊天'}],item:{id:'incoming',type:'userMessage',content:[{type:'inputText',text:encoded}]},onOpenThread:()=>{}});
+ assert.match(incoming,/收到其他会话的消息/);assert.match(incoming,/请核对/);assert.match(incoming,/打开来源会话/);assert.match(incoming,/发送方聊天/);assert.match(incoming,/本会话/);assert.doesNotMatch(incoming,/<codex_delegation>|<button> & 返回|发往其他会话/);
+ const outgoing=render(Item,{threadId:'source-A',threads:[{id:'target-B',name:'接收方聊天'}],item:{id:'outgoing',type:'mcpToolCall',tool:'send_message_to_thread',arguments:JSON.stringify({threadId:'target-B',prompt:'请完成网页联调'}),outputDeferred:true,status:'completed'},onOpenThread:()=>{}});
+ assert.match(outgoing,/发往其他会话的消息/);assert.match(outgoing,/请完成网页联调/);assert.match(outgoing,/打开目标会话/);assert.doesNotMatch(outgoing,/读取完整结果/);
+ assert.match(outgoing,/接收方聊天/);assert.match(outgoing,/本会话/);
+});
+
+test('a message addressed to the viewed conversation never renders as sent to another conversation',()=>{
+ const html=render(Item,{threadId:'target',item:{id:'delivered',type:'mcpToolCall',tool:'send_message_to_thread',arguments:{threadId:'target',prompt:'请核对结果'},status:'completed'},onOpenThread:()=>{}});
+ assert.match(html,/收到其他会话的消息/);assert.match(html,/本会话/);assert.doesNotMatch(html,/发往其他会话|打开目标会话|打开来源会话/);
+});
+
 test('empty reasoning shows a working placeholder only while that item is still running',()=>{
  const item={id:'reasoning',type:'reasoning',summary:[],content:[]};
  assert.doesNotMatch(render(Item,{item}),/正在思考/);
@@ -73,7 +87,7 @@ test('native conversation items render semantic cards, preserve values and never
  assert.match(render(Item,{item:{id:'p',type:'plan',text:'- [x] 完成\n- [ ] 等待'}}),/type="checkbox" disabled[^>]*checked/);
  assert.match(render(Item,{item:{id:'g',type:'imageGeneration',fileId:'file-private',status:'completed'}}),/附件库/);
  assert.doesNotMatch(render(Item,{item:{id:'g',type:'imageGeneration',fileId:'file-private',status:'completed'}}),/src=/);
- assert.match(render(Item,{item:{id:'s',type:'subAgentActivity',agentPath:'/root/check',agentThreadId:'child',kind:'completed'},onOpenThread(){}}),/打开/);
+ assert.match(render(Item,{item:{id:'s',type:'subAgentActivity',agentPath:'/root/check',agentThreadId:'child',kind:'completed'},onOpenThread(){}}),/查看会话/);
  assert.match(render(DataView,{value:[{enabled:false,count:0}]}),/<table/);
 });
 

@@ -19,7 +19,7 @@
   "devDependencies": {
     "esbuild": "0.28.2"
   },
-  "description": "Browser chat and HTTPS/WSS relay for the Codex Forge API 6 desktop connector",
+  "description": "Browser chat and HTTPS/WSS relay for the Codex Forge API 7 desktop connector",
   "license": "MIT",
   "repository": {
     "type": "git",

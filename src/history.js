@@ -1,3 +1,12 @@
+import {agentInfo} from './subagents.js';
+
+export function loadThreadSession(call,thread) {
+  // Live subagents belong to their parent. Inspecting them must not resume them.
+  return agentInfo(thread)
+    ? call('thread/read',{threadId:thread.id,includeTurns:false})
+    : call('thread/resume',{threadId:thread.id,excludeTurns:true});
+}
+
 export const unwrapItem = value => value.item ? {...value.item, turnId:value.turnId,outputDeferred:!!value.outputDeferred,startedAtMs:value.startedAtMs??value.item.startedAtMs,completedAtMs:value.completedAtMs??value.item.completedAtMs} : value;
 export async function loadHistoryPage(call,threadId,cursor=null) {
   let position=cursor||{},items=[];
@@ -45,4 +54,4 @@ export function applyEvent(previous, event) {
   if (!found) result.push({id:p.itemId,turnId:p.turnId,type:method==='item/plan/delta'?'plan':field==='text'?'agentMessage':'commandExecution',[field]:p.delta || ''});
   return result;
 }
-export const messageText = item => item.text || item.content?.filter(c => c.type === 'text' || c.type === 'input_text').map(c => c.text).join('\n') || '';
+export const messageText = item => item.text || (typeof item.content==='string'?item.content:(item.content||item.contentItems)?.filter(c => ['text','input_text','inputText'].includes(c.type)).map(c => c.text).join('\n')) || '';

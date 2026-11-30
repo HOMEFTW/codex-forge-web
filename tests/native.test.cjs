@@ -9,7 +9,7 @@ test('real native app-server round trip through relay and plugin preserves histo
  const pending=new Map(),events=[];let seq=0;
  ws.on('message',bytes=>{const m=JSON.parse(bytes);if(m.type==='reply'){const p=pending.get(m.id);if(p){pending.delete(m.id);m.error?p.reject(Error(m.error.message)):p.resolve(m.result);}}else if(m.type==='event')events.push(m.event);});await once(ws,'open');
  const call=(method,params={})=>new Promise((resolve,reject)=>{const id=String(++seq);pending.set(id,{resolve,reject});ws.send(JSON.stringify({type:'call',id,method,params}));});
- const bootstrap=await call('bootstrap');assert.equal(bootstrap.apiVersion,6);assert.equal(bootstrap.defaults.model,'gpt-6.2-sol');
+ const bootstrap=await call('bootstrap');assert.equal(bootstrap.apiVersion,7);assert.equal(bootstrap.defaults.model,'gpt-6.2-sol');
  const models=await call('model/list',{limit:100});assert(models.data.some(m=>m.model==='gpt-6.2-sol'));
  const created=await call('thread/start',{cwd:h.root,model:'gpt-6.2-sol'});const threadId=created.thread.id;
  const started=await call('turn/start',{threadId,input:[{type:'text',text:'HOLD_RESPONSE 首条网页消息',text_elements:[]}],model:'gpt-6.2-sol',effort:'high',serviceTier:'priority',serviceTierForTurn:'priority',clientUserMessageId:'web-test-1',collaborationMode:{mode:'default',settings:{model:'gpt-6.2-sol',reasoning_effort:'high',developer_instructions:null}}});

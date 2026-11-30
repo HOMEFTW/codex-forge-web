@@ -23,6 +23,11 @@ async function main() {
       assert.match(response.headers.get('content-security-policy'), /sandbox allow-scripts/);
       assert.match(response.headers.get('content-security-policy'), /connect-src 'none'/);
     }
+    if (name === 'plugin-frame.html') {
+      assert.match(response.headers.get('content-security-policy'), /sandbox allow-scripts allow-forms allow-modals/);
+      assert.match(response.headers.get('content-security-policy'), /connect-src 'none'/);
+      assert.match(response.headers.get('content-security-policy'), /form-action 'none'/);
+    }
     if (name === 'index.html') {
       assert.match(response.headers.get('content-security-policy'), /frame-src 'self'/);
     }
