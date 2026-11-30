@@ -1,10 +1,12 @@
 import React,{useEffect,useState} from 'react';
 import TranscriptItem from './TranscriptItem.jsx';
-import {sentThreadMessage} from './thread-message.js';
+import {delegation} from './thread-message.js';
+import {messageText} from './history.js';
 
 const intermediateTypes=new Set(['reasoning','commandExecution','fileChange','mcpToolCall','dynamicToolCall','webSearch','collabAgentToolCall','subAgentActivity','imageView','plan','turnPlan','turnDiff','contextCompaction','functionCall','functionCallOutput']);
 function intermediate(item){
- if(!item.turnId||item.questions?.length||sentThreadMessage(item))return false;
+ if(!item.turnId||item.questions?.length)return false;
+ if(item.type==='userMessage')return !!delegation(messageText(item));
  return item.type==='agentMessage'?item.phase==='commentary':intermediateTypes.has(item.type);
 }
 export function groupTranscript(items){

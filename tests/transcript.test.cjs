@@ -16,7 +16,7 @@ test('completed turn hides intermediate work in a closed group and retains the p
  assert.match(html,/3 项/);assert.match(html,/正在运行测试/);assert.match(html,/npm test/);
  const active=renderToStaticMarkup(React.createElement(Transcript,{items,activeTurn:'T'}));assert.match(active,/<details class="turn-process" open/);
 });
-test('grouping preserves message order, turn boundaries, interactive questions and cross-chat messages',()=>{
+test('grouping preserves message order, turn boundaries, ordinary user messages and interactive questions',()=>{
  const {groupTranscript}=load();const data=[
   items[1],{id:'received',type:'userMessage',turnId:'T',content:[]},items[2],
   {id:'sent',type:'mcpToolCall',turnId:'T',tool:'send_message_to_thread',arguments:{threadId:'B',prompt:'请检查'}},
@@ -26,7 +26,24 @@ test('grouping preserves message order, turn boundaries, interactive questions a
   {id:'without-turn',type:'commandExecution',command:'echo unknown'}
  ];
  const groups=groupTranscript(data);
- assert.deepEqual(JSON.parse(JSON.stringify(groups.map(g=>g.items?g.items.map(i=>i.id):g.item.id))),[['r'],'received',['c'],'sent','question','old-final',['next'],'without-turn']);
+ assert.deepEqual(JSON.parse(JSON.stringify(groups.map(g=>g.items?g.items.map(i=>i.id):g.item.id))),[['r'],'received',['c','sent'],'question','old-final',['next'],'without-turn']);
+});
+test('sent and received cross-chat messages share the collapsible process without hiding ordinary user text',()=>{
+ const {groupTranscript,default:Transcript}=load();
+ const text='<codex_delegation><source_thread_id>B</source_thread_id><input>检查完成</input></codex_delegation>';
+ const data=[items[0],
+  {id:'receive',type:'userMessage',turnId:'T',content:[{type:'inputText',text}]},
+  {id:'send',type:'mcpToolCall',turnId:'T',tool:'send_message_to_thread',arguments:{threadId:'B',prompt:'请继续核对'},status:'completed'},
+  items[3],items[4],
+  {id:'example',type:'userMessage',turnId:'other',content:[{type:'text',text:'示例：\n```xml\n'+text+'\n```'}]}
+ ];
+ assert.deepEqual(JSON.parse(JSON.stringify(groupTranscript(data).map(g=>g.items?g.items.map(i=>i.id):g.item.id))),['u',['receive','send','tool'],'final','example']);
+ const html=renderToStaticMarkup(React.createElement(Transcript,{items:data,activeTurn:null,threadId:'A',onOpenThread:()=>{}}));
+ const start=html.indexOf('class="turn-process"'),end=html.lastIndexOf('</details>');
+ for(const label of ['收到其他会话的消息','发往其他会话的消息','打开来源会话','打开目标会话'])assert(html.indexOf(label)>start&&html.indexOf(label)<end,label);
+ assert.doesNotMatch(html,/<details class="turn-process"[^>]* open/);
+ assert(html.indexOf('请修复页面')<start);assert(html.indexOf('页面已修复')>end);
+ const active=renderToStaticMarkup(React.createElement(Transcript,{items:data,activeTurn:'T'}));assert.match(active,/<details class="turn-process" open/);
 });
 test('debug imageView screenshots fold with the tool process while user and final-answer images stay visible',()=>{
  const {groupTranscript,default:Transcript}=load();

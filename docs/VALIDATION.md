@@ -120,3 +120,10 @@
 - 新增回归先复现调试截图落在过程之外，修复后 transcript/rendering/history/web-plugins-integration 共 21/21 通过，日志 output/debug-image-fold-tests.log。复用上一轮 78/78 全量证据，本次没有重复声明全量测试。
 - 真实浏览器 1440px/390px 验证：已完成历史截图默认隐藏、运行时可见、完成事件后隐藏、重新展开可解码显示 960×540 合成测试图，最终回复可见，手机无横向溢出，无 pageerror。脚本 output/playwright/verify-debug-image-fold.cjs。此验证不涉及真实桌面采集。
 - 已上线并核验 HTTPS/CSP 与 11 个静态文件 SHA；app.js 为 8a185ceff6f93e41f1cd2b925b21e9bb8ae5977ff9291df1b2f9f434b754bd24，服务器备份 /opt/forge-web/backups/web-update.csPXfs。connector 四文件 SHA 未变，未修改正式桌面或配对。汇总 output/debug-image-fold-verification.json。
+
+## 2026-11-30 会话通信纳入过程折叠
+
+- 按用户追加要求，会话之间发出的工具消息和收到的原生 delegation 消息均进入中间过程，完成后默认折叠。仅严格识别原生通信封装，普通用户输入、代码块里的封装示例、最终回复和待确认交互继续直接显示。此规则替代前一轮通信卡片保持展开的行为。
+- transcript/rendering/thread-message/history 定向 22/22 通过，新增用例先复现收发消息未分组，再验证双向消息合并、普通输入与示例保留；日志 output/communication-fold-tests.log。
+- 浏览器 1440px/390px 验证双向历史默认折叠、运行中展开、完成通知收起、手动展开、来源/目标跳转和接收方历史折叠，最终回复仍可见；无 pageerror、无手机横向溢出。脚本 output/playwright/verify-communication-fold.cjs。
+- 已上线，HTTPS/CSP 与 11 静态资源 SHA 核验一致；app.js 为 2c16866ee5f5981458f9b1bcdaac36e69a832f2ec44812c4f569f03576bb8cb0，备份 /opt/forge-web/backups/web-update.lQ96c0。汇总 output/communication-fold-verification.json；connector 四 SHA 未变，正式客户端未改。
