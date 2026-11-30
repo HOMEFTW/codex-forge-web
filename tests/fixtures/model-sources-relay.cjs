@@ -3,11 +3,12 @@ const {workerFixture}=require('../../../codex-forge/tests/fixtures/remote-predic
 const {createRelay,passwordRecord}=require('../../relay/server.cjs');
 const sourceIds=['a'.repeat(24),'b'.repeat(24)],baseModel='gpt-6.2-sol';
 const aliases=sourceIds.map(id=>'forge-source/'+id+'/'+Buffer.from(baseModel).toString('base64url'));
-async function createModelSourcesRelay({port=0}={}){
+async function createModelSourcesRelay({port=0,baseModel='gpt-6.2-sol',reasoningLevels}={}){
+ const aliases=sourceIds.map(id=>'forge-source/'+id+'/'+Buffer.from(baseModel).toString('base64url'));
  const cleanup=[],f=await workerFixture({after:fn=>cleanup.push(fn)}),requests=[],threads=[{id:'A',name:'来源切换测试',cwd:f.root,status:{type:'idle'}}],history=new Map(),selection=new Map([['A',aliases[0]]]);
  const policy={disabled:[],deleted:[],compacted:false,legacy:false,prune:false};
  const sources=sourceIds.map((id,i)=>({id,name:i?'备用 Key':'工作 · 上海',models:[baseModel],enabled:true,baseUrl:'https://private.invalid',secret:'synthetic-not-a-key'}));
- const catalog=[baseModel,...aliases].map((id,i)=>({id,model:id,displayName:i?sources[i-1].name+' · '+baseModel:'GPT Sol',description:'本地合成模型目录',isDefault:i===0,defaultReasoningEffort:i===2?'low':'medium',supportedReasoningEfforts:(i===2?['low']:['low','medium','high']).map(reasoningEffort=>({reasoningEffort})),serviceTiers:i===2?[]:[{id:'priority',name:'Fast'},{id:'ultrafast',name:'Ultrafast'}]}));
+ const catalog=[baseModel,...aliases].map((id,i)=>({id,model:id,displayName:i?sources[i-1].name+' · '+baseModel:'GPT Sol',description:'本地合成模型目录',isDefault:i===0,defaultReasoningEffort:i===2?'low':'medium',supportedReasoningEfforts:(i===1&&reasoningLevels?reasoningLevels:i===2?['low']:['low','medium','high']).map(reasoningEffort=>({reasoningEffort})),serviceTiers:i===2?[]:[{id:'priority',name:'Fast'},{id:'ultrafast',name:'Ultrafast'}]}));
  f.service.modelSources=()=>policy.legacy?[]:sources.filter(s=>!policy.deleted.includes(s.id)).map(s=>({...s,enabled:!policy.disabled.includes(s.id)}));
  f.settings.enabled=false;
  const checkModel=model=>{const id=sourceIds[aliases.indexOf(model)];if(id&&policy.deleted.includes(id))throw Error('API 来源已删除');if(id&&policy.disabled.includes(id))throw Error('API 来源已停用');};

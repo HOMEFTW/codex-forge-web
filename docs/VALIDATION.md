@@ -164,3 +164,13 @@
 - 只读取得用户截图所在会话的 8 条同类型消息，包含截图正文；用修复后的渲染器逐条核验显示接收消息且隐藏信封标签。私人原始消息只保留在忽略的 output，不纳入仓库。
 - 真实浏览器 1440px / 390px 验证：已完成历史默认折叠、展开显示接收卡片、运行中展开、完成事件后收起、最终回复保留、来源跳转、手机无横向溢出和无 pageerror。脚本 output/playwright/verify-received-output.cjs。
 - 香港时间 15:48 已部署，服务健康、HTTPS、CSP 与 11 静态资源 SHA 核验通过；app.js 为 b2aa914ac38bd1986f29b45f6c65f63129bcfd3928a42244286299fd1b73455e，备份 /opt/forge-web/backups/web-update.nJtEhM。报告 output/function-output-delegation-verification.json。没有发送模型请求、变更桌面安装或配对。
+
+## 2026-11-30 0.9.2 非 GPT 思考档位配套
+
+- 核对现有菜单直接读取 `supportedReasoningEfforts`，默认值与模型切换按目录能力处理，未限定模型名称；`none/minimal/low/medium/high/xhigh/max/ultra` 均已有显示标签。本轮无需修改前端或 connector 业务，插件 version/compatibility 同步 0.9.2，API7、权限与其余三个插件文件逐 SHA 保持一致。
+- `npm run build` 成功；`node --test tests/models.test.cjs tests/model-sources-integration.test.cjs` 共 7/7 通过、0 跳过。新增非 GPT 模型的八档、按模型限制与 `none` 默认值验证；通过隔离 relay、最终 connector、真实 Forge manager/worker 验证完整 alias、effort 和计划模式参数原样传递。原生上游使用可控夹具，无付费请求。
+- 宿主版本同步到 0.9.2 后，`node --test tests/package.test.cjs tests/panel.test.cjs` 2/2 通过，覆盖真实 registry 的版本匹配、初始停用、pluginResponse/CSP 与 SDK 按钮绑定；日志 `output/release-092-package-tests.log`。
+- Chromium 在 1440×960 / 390×844 分别逐项点击八个档位，16 次合成回合的模型及档位参数均匹配；同一会话保持，切到仅支持 low 的模型后只显示“低”，菜单无越界、页面无横向溢出或 pageerror。脚本 `output/playwright/verify-reasoning-092.cjs`，证据 `output/release-092-browser.json`。
+- 香港时间 16:39–16:40 完成授权部署核对：线上 11 个静态文件与本次构建逐 SHA 一致，relay 与 notices 同样一致，服务健康、nginx 配置、HTTPS 与 CSP 均通过。因部署内容无变化，本轮保留现有服务，无重复上传、覆盖或重启，也未新增无变化的备份。
+- 通过现有生产连接只读核验 HTTPS 登录、安全 Cookie、WSS、API7、8 个模型（3 个额外来源）和 50 条会话列表。该结果仅反映当次目录；新增档位及自动审批路由以配套桌面升级后为准，本轮未安装、重启桌面或发起生产自动审批/模型请求。
+- 汇总 `output/release-092-verification.json`；插件四 SHA 为 `output/release-092-plugin-sha256.json`。此前 86 项完整测试和通信卡片 26 项回归保留复用，本轮未重跑全套。

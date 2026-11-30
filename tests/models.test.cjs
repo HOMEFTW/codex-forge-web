@@ -24,3 +24,15 @@ test('model switch retains supported effort and speed; incompatible capabilities
  const limited=model(alias(b,base),'备用',{defaultReasoningEffort:'low',supportedReasoningEfforts:[{reasoningEffort:'low'}],additionalSpeedTiers:[]});
  assert.deepEqual(modelSettings(limited,{effort:'high',tier:'priority'}),{model:alias(b,base),effort:'low',tier:'default'});
 });
+
+test('non-GPT source models retain every advertised reasoning level, including none, and respect per-model limits',async()=>{
+ const {modelSettings}=await import('../src/models.js');
+ const levels=['none','minimal','low','medium','high','xhigh','max','ultra'];
+ const full=model(alias(a,'vendor-model'),'工作 · vendor-model',{defaultReasoningEffort:'medium',supportedReasoningEfforts:levels.map(reasoningEffort=>({reasoningEffort}))});
+ for(const effort of levels)assert.deepEqual(modelSettings(full,{effort,tier:'default'}),{model:full.model,effort,tier:'default'});
+ const limited={...full,model:alias(b,'vendor-model'),supportedReasoningEfforts:[{reasoningEffort:'low'},{reasoningEffort:'medium'},{reasoningEffort:'high'}]};
+ assert.equal(modelSettings(limited,{effort:'ultra',tier:'default'}).effort,'medium');
+ assert.equal(modelSettings(limited,{effort:'high',tier:'default'}).effort,'high');
+ const none={...full,defaultReasoningEffort:'none',supportedReasoningEfforts:[{reasoningEffort:'none'}]};
+ assert.equal(modelSettings(none,{effort:'high',tier:'default'}).effort,'none');
+});
