@@ -12,6 +12,7 @@ async function createWebPluginsRelay({port=0,example=false,conversations=false}=
   {id:'G',name:'Guardian review',source:{subAgent:'review'},cwd:f.root,status:{type:'active'}}
  ]:[]];
  const transcript={A:[
+  {id:'receive-native',type:'functionCallOutput',name:'send_message_to_thread',namespace:'codex_app',output:'<codex_delegation>\n<source_thread_id>B</source_thread_id>\n<input>原生返回消息：请核对 &lt;button&gt; &amp; 完成联调。</input>\n</codex_delegation>',startedAtMs:1000,completedAtMs:1001},
   {id:'receive',type:'userMessage',content:[{type:'inputText',text:'<codex_delegation><source_thread_id>B</source_thread_id><input>已核对 &lt;button&gt; &amp; 等待联调</input></codex_delegation>'}]},
   {id:'send',type:'mcpToolCall',tool:'send_message_to_thread',arguments:{threadId:'B',prompt:'请检查移动端页面'},status:'completed'},
   {id:'spawn',type:'collabAgentToolCall',tool:'spawnAgent',senderThreadId:'A',receiverThreadIds:['B'],agentsStates:{B:{status:'running',message:'已开始检查'}},status:'completed',prompt:'核对接口与页面',model:'fixture'},

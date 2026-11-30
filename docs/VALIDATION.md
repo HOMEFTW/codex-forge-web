@@ -156,3 +156,11 @@
 - 公网 HTTPS、页面/插件预览 CSP 与 11 个静态资源 SHA 全部核验一致。app.js：0b7946faf8f11a13bd6daa60e0f1ab5482777188c0a9978f4d050698fa84163d；app.css：073bd0fb7ac71b34684e7eca8b1c5ff7c5a814d1f12dd3a0312c9df881855901。
 - 通过现有桌面连接只读验证 HTTPS 登录、安全 Cookie、WSS、API7 bootstrap、5 个模型和 50 条会话列表。当前目录未返回额外来源 alias 或 modelSource 元数据；多来源的生产使用仍需本机 0.9.1 与来源配置。零模型请求，正式桌面、配对及安装不变。
 - 汇总 output/model-sources-deployment-verification.json；源码提交与发行由宿主会话统一处理。
+
+## 2026-11-30 原生接收消息封装修复
+
+- 用户截图对应的真实历史条目为 functionCallOutput，name=send_message_to_thread、namespace=codex_app，信封位于 output。原渲染只从 userMessage 识别接收信封，导致此条目落入普通工具结果并显示原始标签。现仅为这一已核实的工具/命名空间解析完整信封，复用接收卡片、来源跳转和原有过程折叠；其他工具与代码示例保持原样。
+- 新回归先复现两项失败，再修复；function-output-delegation/thread-message/transcript/rendering/history 共 26/26 通过。复用来源功能的 86 项全量记录，本次没有重跑全量。构建通过，connector 四 SHA 未变。
+- 只读取得用户截图所在会话的 8 条同类型消息，包含截图正文；用修复后的渲染器逐条核验显示接收消息且隐藏信封标签。私人原始消息只保留在忽略的 output，不纳入仓库。
+- 真实浏览器 1440px / 390px 验证：已完成历史默认折叠、展开显示接收卡片、运行中展开、完成事件后收起、最终回复保留、来源跳转、手机无横向溢出和无 pageerror。脚本 output/playwright/verify-received-output.cjs。
+- 香港时间 15:48 已部署，服务健康、HTTPS、CSP 与 11 静态资源 SHA 核验通过；app.js 为 b2aa914ac38bd1986f29b45f6c65f63129bcfd3928a42244286299fd1b73455e，备份 /opt/forge-web/backups/web-update.nJtEhM。报告 output/function-output-delegation-verification.json。没有发送模型请求、变更桌面安装或配对。

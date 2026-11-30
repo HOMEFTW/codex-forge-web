@@ -3,7 +3,7 @@ import React,{useEffect,useMemo,useState} from 'react';
 import RichText,{CodeBlock,CopyButton,Diff,Media} from './RichText.jsx';
 import {diffLines,formatDuration,imageUrl,localReference,safeUrl,searchResults,statusText} from './render-data.js';
 import {messageText} from './history.js';
-import {delegation,sentThreadMessage} from './thread-message.js';
+import {delegation,sentThreadMessage,receivedToolMessage} from './thread-message.js';
 import {assistantText} from './assistant-text.js';
 import {agentEntries,threadTitle} from './subagents.js';
 
@@ -76,7 +76,7 @@ export default function TranscriptItem({item:source,onRead,onFile,onOpenThread,o
  const file=(ref,preview)=>onFile(item,ref,preview);
  const read=async()=>{setBusy(true);setError('');try{setDetail(await onRead(item));}catch(e){setError(e.message+'；可在本机 Codex 查看完整内容。');}finally{setBusy(false);}};
  const expand=event=>{if(event.currentTarget===event.target&&event.currentTarget.open&&item.outputDeferred&&!busy&&!detail)void read();};
- const received=item.type==='userMessage'?delegation(text):null,sent=sentThreadMessage(item),communication=received||sent;
+ const received=item.type==='userMessage'?delegation(text):receivedToolMessage(item),sent=sentThreadMessage(item),communication=received||sent;
  if(communication){
   const incoming=!!received||sent?.threadId===threadId,peerId=received?.threadId||(!incoming?sent?.threadId:null),peer=threads.find(thread=>thread.id===peerId),peerName=peer?threadTitle(peer):peerId||'来源会话';
   return <section className="module-card thread-message-card"><header className="module-toolbar"><strong>{incoming?'收到其他会话的消息':'发往其他会话的消息'}</strong>{sent&&!incoming&&<Status item={item}/>}</header><div className="thread-message-source"><span title={peerId||undefined}>{incoming?peerName:'本会话'}</span><span aria-hidden="true">→</span><span title={!incoming?peerId:undefined}>{incoming?'本会话':peerName}</span>{onOpenThread&&peerId&&<button onClick={()=>onOpenThread(peerId)}>{incoming?'打开来源会话':'打开目标会话'} ↗</button>}</div><RichText text={communication.text} onFile={file} onOpenThread={onOpenThread}/><CopyButton text={communication.text} label="复制会话消息"/>{sent&&item.error&&<p className="error-text" role="alert">{item.error.message||String(item.error)}</p>}</section>;
