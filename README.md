@@ -2,7 +2,7 @@
 
 通过自己的 HTTPS 网页访问本机 Codex：查看历史、继续聊天、选择模型与思考强度、切换 Fast、查看工具执行并处理支持的审批。模型调用和文件操作仍由桌面客户端完成。
 
-本项目配套 **Codex Forge 0.9.2 / API 7**，请从 [Forge 0.9.2](https://github.com/HOMEFTW/codex-forge/releases/tag/v0.9.2)下载安装。网页聊天已内置在 Forge 中，首次安装默认停用；在插件管理中审阅权限后启用。
+本项目配套 **Codex Forge 0.9.4 / API 7**，请从 [Forge 0.9.4](https://github.com/HOMEFTW/codex-forge/releases/tag/v0.9.4)下载安装。网页聊天已内置在 Forge 中，首次安装默认停用；在插件管理中审阅权限后启用。详见 [0.9.4 配套说明](docs/RELEASE-0.9.4.md)。
 
 ```text
 手机 / 电脑浏览器 ── HTTPS / WSS ── 自己的云服务器
