@@ -32,7 +32,11 @@ function createTransfers(root) {
   }
   function metadata(id) {
     const dir=directory(id);let item;
-    try{item=JSON.parse(fs.readFileSync(path.join(dir,'metadata.json'),'utf8'));}catch{throw Error('文件不存在或尚未上传完成');}
+    try{
+      const record=path.join(dir,'metadata.json');
+      if(!fs.lstatSync(dir).isDirectory()||!fs.lstatSync(path.join(dir,'files')).isDirectory()||!fs.lstatSync(record).isFile())throw Error();
+      item=JSON.parse(fs.readFileSync(record,'utf8'));
+    }catch{throw Error('文件不存在或尚未上传完成');}
     if(item.id!==id||!validName(item.name)||!Number.isSafeInteger(item.size)||item.size<0||item.size>MAX_BYTES)throw Error('文件记录无效');
     return {...item,path:path.join(dir,'files',item.name)};
   }

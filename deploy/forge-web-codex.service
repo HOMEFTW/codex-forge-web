@@ -1,0 +1,31 @@
+[Unit]
+Description=Codex CLI runtime for Forge Web
+After=network-online.target forge-web.service
+Wants=network-online.target forge-web.service
+
+[Service]
+Type=simple
+User=forge-web-codex
+Group=forge-web-codex
+StateDirectory=forge-web-codex
+StateDirectoryMode=0700
+WorkingDirectory=/var/lib/forge-web-codex/workspace
+Environment=HOME=/var/lib/forge-web-codex
+Environment=CODEX_HOME=/var/lib/forge-web-codex/.codex
+Environment=PATH=/opt/forge-web/runtime/bin:/usr/local/bin:/usr/bin:/bin
+EnvironmentFile=-/etc/forge-web-codex/provider.env
+LoadCredential=relay-token:/etc/forge-web-codex/relay-token
+ExecStart=/opt/forge-web/runtime/bin/node /opt/forge-web/app/relay/codex-runner.cjs
+Restart=on-failure
+RestartSec=3
+UMask=0077
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+NoNewPrivileges=true
+CapabilityBoundingSet=
+MemoryMax=1G
+TasksMax=128
+
+[Install]
+WantedBy=multi-user.target

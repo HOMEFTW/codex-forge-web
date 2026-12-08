@@ -1,4 +1,4 @@
-// Thread-list responses may describe disk state from before a live notification.
+// Thread snapshots may describe disk state from before a live notification.
 export class ThreadActivity {
  constructor(){this.reset();}
  reset(){this.threads=new Map();this.completed=new Set();}
@@ -6,7 +6,8 @@ export class ThreadActivity {
   const id=p.threadId||p.thread?.id;if(!id)return false;
   const turnId=p.turn?.id||p.turnId,key=id+':'+turnId,previous=this.threads.get(id);
   let value;
-  if(method==='thread/status/changed'&&p.status)value={status:p.status,turnId:p.status.type==='active'?previous?.turnId:null};
+  if(method==='thread/name/updated')value={name:p.threadName??null};
+  else if(method==='thread/status/changed'&&p.status)value={status:p.status,turnId:p.status.type==='active'?previous?.turnId:null};
   else if(method==='turn/started'&&turnId&&!this.completed.has(key))value={status:{type:'active',activeFlags:[]},turnId};
   else if(method==='turn/completed'){
    if(turnId)this.completed.add(key);
@@ -15,9 +16,13 @@ export class ThreadActivity {
    value={status:{type:'idle'},turnId:null};
   }
   if(!value)return false;
-  this.threads.delete(id);this.threads.set(id,value);
+  this.threads.delete(id);this.threads.set(id,{...previous,...value});
   if(this.threads.size>512)this.threads.delete(this.threads.keys().next().value);
   return true;
  }
- apply(threads){return threads.map(thread=>this.threads.has(thread.id)?{...thread,status:this.threads.get(thread.id).status}:thread);}
+ applyThread(thread){
+  const live=this.threads.get(thread.id);if(!live)return thread;
+  const {turnId,...metadata}=live;return {...thread,...metadata};
+ }
+ apply(threads){return threads.map(thread=>this.applyThread(thread));}
 }

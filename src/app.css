@@ -10,3 +10,10 @@
 @media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important;scroll-behavior:auto!important}}
 .settings-modal{max-height:calc(100dvh - 40px);overflow-y:auto}.password-settings{border-top:1px solid var(--line);margin:20px 0}.password-toggle{width:100%;justify-content:space-between;padding:14px 0;font-size:13px}.password-settings form{padding-bottom:18px}.password-settings form>label{display:flex;flex-direction:column;align-items:stretch;gap:7px;padding:8px 0;border:0;font-size:12px}.password-settings p{margin:0 0 10px}.password-settings .error-text{color:var(--error);margin:10px 0}.password-settings .primary{padding:10px 14px;margin-top:10px}.login .login-notice{color:var(--green)}
 @media(max-width:759px){}
+.runtime-menu{top:calc(100% + 7px);left:0;width:210px}
+.runtime-menu>button{width:100%;gap:10px;text-align:left;padding:8px 9px}
+.runtime-menu>button>span:nth-child(2){display:grid;gap:3px;flex:1}
+.runtime-menu strong{font-size:13px;font-weight:550}
+.runtime-menu small{font-size:11px;color:var(--muted)}
+.runtime-menu [aria-checked=true]{background:var(--selected)}
+.runtime-menu .connection-dot{flex:none}

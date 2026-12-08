@@ -2,7 +2,7 @@
 
 通过自己的 HTTPS 网页访问本机 Codex：查看历史、继续聊天、选择模型与思考强度、切换 Fast、查看工具执行并处理支持的审批。模型调用和文件操作仍由桌面客户端完成。
 
-本项目配套 **Codex Forge 0.9.4 / API 7**，请从 [Forge 0.9.4](https://github.com/HOMEFTW/codex-forge/releases/tag/v0.9.4)下载安装。网页聊天已内置在 Forge 中，首次安装默认停用；在插件管理中审阅权限后启用。详见 [0.9.4 配套说明](docs/RELEASE-0.9.4.md)。
+本项目配套 **Codex Forge 0.9.5 / API 7**，官方客户端基线为 `26.1201.5006.0`。网页聊天已内置在 Forge 中，首次安装默认停用；在插件管理中审阅权限后启用。详见 [0.9.5 配套说明](docs/RELEASE-0.9.5.md)。
 
 ```text
 手机 / 电脑浏览器 ── HTTPS / WSS ── 自己的云服务器
@@ -12,9 +12,19 @@
 
 本机保持运行并联网，通常无需在家用路由器上开放端口。当前每个中转配置连接一台桌面；多个浏览器共享这台桌面的聊天和权限，并非多用户隔离服务。
 
+### 在本机与服务器之间切换
+
+部署服务器运行端后，点击左上角 **Codex**，选择 **Codex CLI（服务器）**。网页会记住所选运行端。服务器有自己的工作目录、历史和 Responses API；本机关机时仍可使用服务器。现有网页口令和本机 Forge 配对照常使用。
+
+服务器默认工作目录为 `/var/lib/forge-web-codex/workspace`。可在工作目录菜单中选择其下的其他目录。服务器支持文本聊天、历史、停止和受支持的命令审批；Forge 插件、桌面截屏和网页附件入口随本机运行端显示。
+
+服务器发布包带有独立模型目录，当前开启 `gpt-6-astra`、`gpt-6.2-astra`、`gpt-6.1-sol`、`gpt-6.2-sol` 和 `gpt-6.1-terra`；每个条目提供低、中、高、极高、最高、Ultra 思考档位，以及标准、Fast、Ultrafast 速度档位。实际额度和服务商可用性仍由 Responses API 决定。
+
+已有 Linux 部署可使用 `scripts/deploy-codex-runner.sh` 安装独立运行端。它接收包含 `dist/web` 和 `dist/relay` 内容（解压到 `web/`、`relay/`）及 `forge-web-codex.service` 的发布包，安装固定版本的官方 CLI，保留上一版网页和配对配置。运行端通过本机中转连接，CLI 使用标准输入输出。配置 Responses API 时，通过 SSH 将包含 `base_url`、`model`、`api_key` 的私有 JSON 从标准输入传给 root 执行的 `scripts/configure-codex-provider.cjs`。Key 保存在仅 root 可读的 `/etc/forge-web-codex/provider.env`；更新配置会重启服务器运行端。
+
 ## 功能
 
-- 历史与归档、搜索、项目筛选、新聊天、重命名、分支、流式回复、追加与停止。
+- 历史与归档、搜索、项目筛选、新聊天、重命名、分支、流式回复、追加与停止；聊天右上角菜单可复制 `codex://threads/...` 桌面深度链接，用于跨对话引用与通信。
 - 模型、思考强度、Fast/Ultrafast 按桌面可用能力显示；默认与计划模式。
 - 命令/工具/思考卡片、文件差异、计划、搜索结果、图片、审批问答、HTML/Mermaid 及原生可视化预览。
 - 白天/黑夜主题、手机布局、每个聊天独立草稿、网页登录口令修改与页面锁定。
@@ -207,7 +217,7 @@ nginx 转发 HTTPS 和 WebSocket 到 `127.0.0.1:8787`；模板已包含 Upgrade�
 
 ### 7. 连接本机 Forge
 
-1. 从 [Forge Releases](https://github.com/HOMEFTW/codex-forge/releases) 安装配套的 Forge 0.9.0 / API 7 客户端。使用旧版时先保存任务，再按发行说明升级。
+1. 从 [Forge Releases](https://github.com/HOMEFTW/codex-forge/releases) 安装配套的 Forge 0.9.5 / API 7 客户端。使用旧版时先保存任务，再按发行说明升级。
 2. 在“插件管理”中找到“网页聊天”，审阅 `backend.node`、`remote.control` 等声明权限并启用。
 3. 打开“网页聊天”面板，填写：
    - 网页地址：`https://chat.example.com`，与服务器 `origin` 完全一致。

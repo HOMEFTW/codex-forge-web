@@ -1,5 +1,11 @@
 # 验证说明
 
+## Forge 0.9.5 配套构建（2026-12-08）
+
+- 网页插件版本和 Forge 兼容范围同步至 0.9.5 / API 7；生产模型目录移除了测试模型指令。
+- `npm run build` 使用独立输出目录 `output/web-build-20261208` 构建成功，共生成 19 个文件。此次协调未重跑 Node 测试；各项 UI 和会话修复沿用其原有记录。
+- 源码推送与服务器部署是不同操作；本次只构建并准备 GitHub 源码更新。
+
 ## 可重复验证
 
 构建仅需本仓库；完整测试需要兼容 API 7 的 `codex-forge` 源码放在同一父目录。详细命令见 [README 开发与验证](../README.md#开发与验证)。
@@ -174,3 +180,23 @@
 - 香港时间 16:39–16:40 完成授权部署核对：线上 11 个静态文件与本次构建逐 SHA 一致，relay 与 notices 同样一致，服务健康、nginx 配置、HTTPS 与 CSP 均通过。因部署内容无变化，本轮保留现有服务，无重复上传、覆盖或重启，也未新增无变化的备份。
 - 通过现有生产连接只读核验 HTTPS 登录、安全 Cookie、WSS、API7、8 个模型（3 个额外来源）和 50 条会话列表。该结果仅反映当次目录；新增档位及自动审批路由以配套桌面升级后为准，本轮未安装、重启桌面或发起生产自动审批/模型请求。
 - 汇总 `output/release-092-verification.json`；插件四 SHA 为 `output/release-092-plugin-sha256.json`。此前 86 项完整测试和通信卡片 26 项回归保留复用，本轮未重跑全套。
+
+## 2026-11-30 复制对话桌面深度链接
+
+- 聊天右上角菜单在“从此聊天分支”后新增“复制对话深度链接”，复制 `codex://threads/<当前对话ID>`，复用已有复制组件；成功显示“已复制”，失败后可重试。
+- 15 项渲染回归通过。真实 Chromium 1440×960、390×844 验证实际剪贴板、切换对话后的 ID、失败重试及菜单无横向溢出；页面错误为 0。
+- 已原子热替换线上 app.js 并保留旧文件备份，11 个公网静态资源摘要与当前构建一致。线上实际选择“Codex Forge客户端”并复制，剪贴板中的真实会话 ID 核对通过。网页服务 PID 1555199 保持。
+- 正在运行的 Forge 0.9.2 主进程 PID 31612 保持，已安装网页插件四个文件与本次构建逐字一致。此项功能通过网页资源热更新生效，客户端连接、真实会话和历史读取正常，模型回合启动数为 0。
+- 本轮未改客户端核心或公开接口。私有验证记录：`output/copy-thread-link-verification.json`；菜单截图及浏览器验证脚本位于 `output/playwright/`。
+
+## 2026-12-03 服务器 Codex CLI
+
+- 服务器模型目录更新已完成：网页端和 CLI 的 `model/list` 均返回 `gpt-6-astra`、`gpt-6.2-astra`、`gpt-6.1-sol`、`gpt-6.2-sol`、`gpt-6.1-terra` 五项；真实浏览器 1440px / 390px 逐项核验低、中、高、极高、最高、Ultra，以及标准、Fast、Ultrafast，无横向溢出和 pageerror。证据为 `output/playwright/server-model-menu-verification.json` 与对应截图。
+- 更新包通过 SHA 校验后部署，服务器 `forge-web`、`forge-web-codex`、`nginx` 均 active，Codex CLI 0.172.0 保持启用；模型目录和 runner 的线上 SHA 与构建产物一致，旧运行端备份为 `/opt/forge-web/backups/codex-runtime.dIZ8TT`。配置已指向 `/var/lib/forge-web-codex/.codex/models.json`。
+- `gpt-6-astra` 使用低档完成一次真实 Responses API 短回合并返回 completed，测试会话随后归档；证据为 `output/production-gpt6-astra-verification.json`。这项真实请求可能计入服务商额度。
+- `node --test tests/codex-runner.test.cjs tests/models.test.cjs tests/model-sources-integration.test.cjs tests/native.test.cjs`：7/7 通过、2 项既有真实运行测试跳过；使用本机 CLI 二进制的真实 runner 回归 1/1 通过。原有 `dist` 产物被本机进程锁定，直接 `npm run build` 无法覆盖；同一构建脚本输出到隔离 `dist-check` 后成功并用于部署，`git diff --check` 通过。
+- Forge Web 中转为每个浏览器窗口分别选择本机或服务器，隔离请求、回复和事件；本机断开时不会把任务转发给另一端。Playwright 在 1440 和 390 像素宽度检查了 `Codex` 和 `Codex CLI` 菜单、会话隔离、草稿恢复及服务器回复。
+- 服务器安装官方 Codex CLI 0.172.0，独立 systemd 服务已启用。生产 HTTPS 登录后，桌面和 CLI 的 bootstrap 及历史接口均可读，未登录的服务器 WebSocket 升级返回 401。CLI 用标准输入输出，不增加公网端口。首轮部署备份：`/opt/forge-web/backups/codex-runtime.qdhaVr`。
+- 官方 CLI 与本地 Responses 模拟服务通过 9 项针对性回归。其中流式回复和历史回读在生产 Linux 主机上的隔离 systemd 环境再次通过；随后沿用本机 Codex 的现用 Responses 配置接入服务器，网页切换到 `Codex CLI` 后真实发送固定测试句，收到 `SERVER_CODEX_REAL_OK`，刷新网页并重新打开该服务器会话后历史仍可读。该验证使用一次真实服务商请求，未把密钥写入仓库。
+- 官方 CC Switch 桌面版要求图形界面；按其服务器建议安装社区 `SaladDay/cc-switch-cli` v5.11.4 Linux x64 发布包到 `/usr/local/bin/cc-switch`。本机下载包的 SHA-256 为 `6c165ca6461f200aea1f739e4dad3be3ebacd21de864895679046ca99cd44024`，服务器端 `cc-switch --version`、`--help` 及隔离配置目录下的 `provider list` 均通过；未额外启动代理或 systemd 服务。
+- 当前本地 Forge 载入 0.9.3 时，原有两个桌面插件打包检查会因该插件声明的 0.9.2 兼容范围失败。本次未修改或部署桌面插件。

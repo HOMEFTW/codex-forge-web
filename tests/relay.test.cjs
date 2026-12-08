@@ -3,9 +3,9 @@ const {test}=require('node:test'),assert=require('node:assert/strict');
 const {once}=require('node:events'),crypto=require('node:crypto');
 const {WebSocket}=require('ws');
 const {createRelay,passwordRecord}=require('../relay/server.cjs');
-async function setup(t){
+async function setup(t,extra={}){
  const origin='http://127.0.0.1',deviceToken=crypto.randomBytes(32).toString('hex');
- const relay=createRelay({origin,deviceToken,...passwordRecord('correct-test-password'),webRoot:require('node:path').resolve(__dirname,'../dist/web')});
+ const relay=createRelay({origin,deviceToken,...passwordRecord('correct-test-password'),webRoot:require('node:path').resolve(__dirname,'../dist/web'),...extra});
  relay.server.listen(0,'127.0.0.1');await once(relay.server,'listening');
  const url=`http://127.0.0.1:${relay.server.address().port}`;
  t.after(()=>relay.close());
@@ -13,6 +13,38 @@ async function setup(t){
  const connect=async(route,headers)=>{const ws=new WebSocket(url.replace('http','ws')+route,{headers});await once(ws,'open');return ws;};
  return{relay,url,origin,deviceToken,login,connect};
 }
+test('desktop and server isolate calls, replies and events; desktop loss never reroutes work', {timeout:5000},async t=>{
+ const serverDeviceToken=crypto.randomBytes(32).toString('hex'),f=await setup(t,{serverDeviceToken});
+ const cookie=(await f.login()).headers.get('set-cookie'),headers={Cookie:cookie,Origin:f.origin};
+ const base=f.url.replace('http','ws');
+ assert.equal(await rejectUpgrade(base+'/ws/browser?runtime=server',{Origin:f.origin}),401);
+ assert.equal(await rejectUpgrade(base+'/ws/browser?runtime=unknown',headers),400);
+ const track=async(route,headers)=>{const ws=new WebSocket(base+route,{headers}),read=messages(ws);await once(ws,'open');return [ws,read];};
+ const [desktop,d]=await track('/ws/device',{Authorization:'Bearer '+f.deviceToken});
+ assert.equal(await rejectUpgrade(base+'/ws/device',{Authorization:'Bearer '+serverDeviceToken,'X-Forwarded-Proto':'https'}),401);
+ const [server,s]=await track('/ws/device',{Authorization:'Bearer '+serverDeviceToken});
+ const [a,aNext]=await track('/ws/browser',headers),[b,bNext]=await track('/ws/browser?runtime=server',headers);
+ const next=async(fn,type)=>{let v;do{v=await fn();}while(v.type!==type);return v;};
+ assert.equal((await next(aNext,'status')).runtime,'desktop');
+ assert.deepEqual(await next(bNext,'status'),{type:'status',online:true,runtime:'server',runtimes:{desktop:true,server:true}});
+ a.send(JSON.stringify({type:'call',id:'a',method:'turn/start'}));
+ b.send(JSON.stringify({type:'call',id:'b',method:'thread/list'}));
+ const dc=await next(d,'call'),sc=await next(s,'call');
+ assert.equal(dc.method,'turn/start');assert.equal(sc.method,'thread/list');
+ desktop.send(JSON.stringify({type:'reply',id:sc.id,result:'wrong'}));
+ desktop.send(JSON.stringify({type:'event',event:{method:'desktop-only'}}));
+ server.send(JSON.stringify({type:'event',event:{method:'server-only'}}));
+ server.send(JSON.stringify({type:'reply',id:sc.id,result:'server'}));
+ assert.equal((await aNext()).event.method,'desktop-only');assert.equal((await bNext()).event.method,'server-only');
+ assert.deepEqual(await bNext(),{type:'reply',id:'b',result:'server'});
+ desktop.terminate();
+ assert.equal((await next(aNext,'reply')).error.code,'DEVICE_OFFLINE');
+ assert.deepEqual(await next(bNext,'status'),{type:'status',online:true,runtime:'server',runtimes:{desktop:false,server:true}});
+ b.send(JSON.stringify({type:'call',id:'still-online',method:'thread/list'}));
+ const again=await next(s,'call');
+ server.send(JSON.stringify({type:'reply',id:again.id,result:'still-online'}));
+ assert.equal((await next(bNext,'reply')).result,'still-online');
+});
 function messages(ws){const queue=[],wait=[];ws.on('message',v=>{const value=JSON.parse(v);if(wait.length)wait.shift()(value);else queue.push(value);});return()=>queue.length?Promise.resolve(queue.shift()):new Promise(resolve=>wait.push(resolve));}
 test('interactive preview has its own opaque sandbox while the chat keeps strict script and frame protections',async t=>{
  const f=await setup(t),main=await fetch(f.url+'/'),preview=await fetch(f.url+'/render.html');
