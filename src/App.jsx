@@ -12,6 +12,7 @@ import DesktopScreenshot from './DesktopScreenshot.jsx';
 import RightSidebar from './RightSidebar.jsx';
 import {agentInfo,threadTitle,mainThreads} from './subagents.js';
 import {transferAttachment} from './transfer-client.js';
+import {fetchContextUsageSnapshot,readContextUsage,rememberContextUsage} from './context-usage.js';
 import Transcript from './Transcript.jsx';
 import {CopyButton} from './RichText.jsx';
 import ModelOptions from './ModelOptions.jsx';
@@ -37,7 +38,8 @@ function App({runtime,chooseRuntime,runtimeDrafts}) {
  const[loginNotice,setLoginNotice]=useState('');
  const[locked,setLocked]=useState(()=>sessionStorage.getItem('forge-web-locked')==='1'),[locking,setLocking]=useState(()=>sessionStorage.getItem('forge-web-locked')==='1'),[lockError,setLockError]=useState('');
  const[auth,setAuth]=useState(null),[connection,setConnection]=useState({connected:false,online:false}),[threads,setThreads]=useState([]),[listCursor,setListCursor]=useState(null),[projects,setProjects]=useState([]),[project,setProject]=useState(null),[models,setModels]=useState([]),[boot,setBoot]=useState(null),[selected,setSelected]=useState(null),[items,setItems]=useState([]),[historyCursor,setHistoryCursor]=useState(null),[activeTurn,setActiveTurn]=useState(null),[approvals,setApprovals]=useState([]),[draft,setDraft]=useState(''),[attachments,setAttachments]=useState([]),[model,setModel]=useState(''),[effort,setEffort]=useState('medium'),[tier,setTier]=useState('default'),[mode,setMode]=useState('default'),[cwd,setCwd]=useState(''),[query,setQuery]=useState(''),[archived,setArchived]=useState(false),[loading,setLoading]=useState(false),[sending,setSending]=useState(false),[error,setError]=useState(''),[popover,setPopover]=useState(null),[sidebar,setSidebar]=useState(true),[settings,setSettings]=useState(false),[theme,setTheme]=useState(localStorage.getItem('forge-web-theme')||'dark'),[pinned,setPinned]=useState(()=>JSON.parse(localStorage.getItem('forge-web-pinned')||'[]'));
- const[usageByThread,setUsageByThread]=useState(()=>new Map());
+ const[usageByThread,setUsageByThread]=useState(()=>readContextUsage(localStorage,runtime));
+ const usageCache=useRef(usageByThread),usageEvents=useRef(new Map());
  const usage=usageByThread.get(selected?.id);
  const draftsRef=useRef(runtimeDrafts),newChatRef=useRef(),clientRef=useRef(),selectedRef=useRef(null),listVersion=useRef(0),selectionVersion=useRef(0),endRef=useRef(),scrollRef=useRef(),autoScroll=useRef(true),inputRef=useRef(),uploadRef=useRef(),refreshTimer=useRef(),onlineRef=useRef(false);
  const needsProvider=isServer&&boot?.configured!==true;
@@ -55,6 +57,7 @@ function App({runtime,chooseRuntime,runtimeDrafts}) {
  const turnRevision=useRef(0);
  const threadActivity=useRef();if(!threadActivity.current)threadActivity.current=new ThreadActivity();
  const call=useCallback((method,params)=>clientRef.current.call(method,params),[]);
+ const rememberUsage=useCallback((threadId,tokenUsage)=>{const next=rememberContextUsage(localStorage,runtime,usageCache.current,threadId,tokenUsage);if(next!==usageCache.current){usageCache.current=next;setUsageByThread(next);}},[runtime]);
  const [prediction,setPrediction]=useState(null),[visible,setVisible]=useState(!document.hidden),[composing,setComposing]=useState(false);
  const predictionRef=useRef();if(!predictionRef.current)predictionRef.current=new PredictionClient(call,setPrediction);
  const suspendPrediction=()=>predictionRef.current.context(null);
@@ -86,6 +89,12 @@ function App({runtime,chooseRuntime,runtimeDrafts}) {
    selectedRef.current=threadActivity.current.applyThread({...selectedRef.current,name:thread.name});
    setSelected(selectedRef.current);
  },[call]);
+ const reloadUsage=useCallback(async(threadId,version=selectionVersion.current)=>{
+  if(isServer)return;
+  const revision=usageEvents.current.get(threadId)||0,tokenUsage=await fetchContextUsageSnapshot(call,threadId);
+  if(!tokenUsage||selectedRef.current?.id!==threadId||version!==selectionVersion.current||revision!==(usageEvents.current.get(threadId)||0))return;
+  rememberUsage(threadId,tokenUsage);
+ },[call,isServer,rememberUsage]);
  const reloadActiveTurn=useCallback(async threadId=>{
    const version=selectionVersion.current,revision=turnRevision.current;
    const turns=await call('thread/turns/list',{threadId,limit:1,itemsView:'summary',sortDirection:'desc'});
@@ -114,8 +123,8 @@ function App({runtime,chooseRuntime,runtimeDrafts}) {
    if(!selectedRef.current)setTier(b.defaults?.serviceTier||'default');
    await Promise.all([loadThreadsRef.current(),reloadPending()]);
    const id=selectedRef.current?.id;
-   if(id)await Promise.all([reloadHistory(id),reloadActiveTurn(id),reloadThreadName(id)]);
- },[call,reloadHistory,reloadPending,reloadActiveTurn,reloadThreadName]);
+   if(id)await Promise.all([reloadHistory(id),reloadActiveTurn(id),reloadThreadName(id),reloadUsage(id,selectionVersion.current)]);
+ },[call,reloadHistory,reloadPending,reloadActiveTurn,reloadThreadName,reloadUsage]);
  const initializeRef=useRef(initialize);initializeRef.current=initialize;
  useEffect(()=>{
   if(!auth)return;
@@ -130,7 +139,7 @@ function App({runtime,chooseRuntime,runtimeDrafts}) {
    if(event.method==='server/request')setApprovals(prev=>[...prev.filter(x=>x.id!==p.id),p]);
    if(event.method==='serverRequest/resolved')report(reloadPending);
    const id=p.threadId||p.thread?.id;
-   if(id&&event.method==='thread/tokenUsage/updated')setUsageByThread(prev=>new Map(prev).set(id,p.tokenUsage));
+   if(id&&event.method==='thread/tokenUsage/updated'){usageEvents.current.set(id,(usageEvents.current.get(id)||0)+1);rememberUsage(id,p.tokenUsage);}
    if(id===selectedRef.current?.id){
     if(id&&event.method==='thread/name/updated'){
      selectedRef.current=threadActivity.current.applyThread(selectedRef.current);
@@ -173,6 +182,7 @@ function App({runtime,chooseRuntime,runtimeDrafts}) {
    suspendPrediction();
    saveDraft();restoreDraft(thread.id);
    const version=++selectionVersion.current;selectedRef.current=thread;setSelected(thread);setItems([]);setHistoryCursor(null);setActiveTurn(null);setLoading(true);setError('');autoScroll.current=true;
+   void reloadUsage(thread.id,version);
    if(innerWidth<760)setSidebar(false);
    try{const resume=await loadThreadSession(call,thread);if(version!==selectionVersion.current)return;
     const detail=resume.thread||thread;selectedRef.current=threadActivity.current.applyThread({...thread,...detail});setSelected(selectedRef.current);setCwd(resume.cwd||detail.cwd||thread.cwd||'');setModel(resume.model||model);setEffort(resume.reasoningEffort||effort);setTier(resume.serviceTier||'default');

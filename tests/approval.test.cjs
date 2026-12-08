@@ -34,6 +34,23 @@ test('missing native approval integration is visible until the host reports it r
 test('managed command approvals offer only supported single-request decisions',()=>{
  const request={id:'command',method:'item/commandExecution/requestApproval',params:{threadId:'thread',command:'node --version',availableDecisions:['accept','acceptForSession','decline','cancel']}};
  const managed=render({...request,remoteApproval:{supported:true,reason:null}});
- assert.match(managed,/允许一次/);assert.match(managed,/拒绝/);assert.doesNotMatch(managed,/本次会话允许/);
+ assert.match(managed,/允许一次/);assert.match(managed,/拒绝/);assert.match(managed,/本次会话允许/);
  assert.match(render(request),/本次会话允许/);
+ assert.doesNotMatch(render({...request,params:{...request.params,availableDecisions:['accept','decline']}}),/本次会话允许/);
+ assert.doesNotMatch(render({...request,params:{threadId:'thread',command:'node --version'}}),/本次会话允许/);
+});
+
+test('Computer Use persistence buttons follow native declarations and keep the native reply shape',()=>{
+ const request={id:'computer-use',method:'mcpServer/elicitation/request',remoteApproval:{supported:true,reason:null},params:{threadId:'thread',serverName:'node_repl',mode:'form',message:'Allow ChatGPT to use Files?',requestedSchema:{type:'object',properties:{}},_meta:{codex_approval_kind:'mcp_tool_call',connector_id:'computer-use',tool_name:'click',tool_params:{app:'Files'},persist:['session','always']}}};
+ const html=render(request);
+ assert.match(html,/允许本对话/);assert.match(html,/始终同意此应用/);assert.doesNotMatch(html,/本会话允许/);
+ const sessionOnly=render({...request,params:{...request.params,_meta:{...request.params._meta,persist:'session'}}});
+ assert.match(sessionOnly,/允许本对话/);assert.doesNotMatch(sessionOnly,/始终同意此应用/);
+ const onceMeta={...request.params._meta};delete onceMeta.persist;
+ const onceOnly=render({...request,params:{...request.params,_meta:onceMeta}});
+ assert.match(onceOnly,/允许一次/);assert.doesNotMatch(onceOnly,/允许本对话|始终同意此应用/);
+ const {mcpApprovalResult}=moduleValue.exports;
+ assert.equal(JSON.stringify(mcpApprovalResult('accept',{},'always')),JSON.stringify({action:'accept',content:{},_meta:{persist:'always'}}));
+ assert.equal(JSON.stringify(mcpApprovalResult('accept',{},'session')),JSON.stringify({action:'accept',content:{},_meta:{persist:'session'}}));
+ assert.equal(JSON.stringify(mcpApprovalResult('accept',{})),JSON.stringify({action:'accept',content:{}}));
 });

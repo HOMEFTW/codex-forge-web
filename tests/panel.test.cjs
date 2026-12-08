@@ -3,12 +3,13 @@ const hostConfig=require('../../codex-forge/forge.config.json');
 const {test}=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
 const {ForgeRegistry}=require('../../codex-forge/runtime/forge-registry.cjs');
 const {pluginResponse}=require('../../codex-forge/runtime/forge-content.cjs');
+const distRoot=path.resolve(__dirname,'..',process.env.FORGE_WEB_BUILD_DIR||'dist');
 
 test('built panel runs the real SDK and wires all connection buttons to the host',async t=>{
  const root=fs.mkdtempSync(path.join(require('node:os').tmpdir(),'forge-web-panel-'));
  t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
  const bundledRoot=path.join(root,'bundled');fs.mkdirSync(bundledRoot);
- fs.cpSync(path.resolve(__dirname,'../dist/plugin'),path.join(bundledRoot,'forge.web-chat'),{recursive:true});
+ fs.cpSync(path.join(distRoot,'plugin'),path.join(bundledRoot,'forge.web-chat'),{recursive:true});
  const registry=new ForgeRegistry({root:path.join(root,'data'),bundledRoot,versions:{forge:hostConfig.version,codex:hostConfig.codexVersion,apiVersion:hostConfig.apiVersion}});
  registry.setEnabled('forge.web-chat',true);registry.recordReview('forge.web-chat');
  const response=pluginResponse(registry,'codex-forge://plugin/forge.web-chat/main');
