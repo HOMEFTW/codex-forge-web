@@ -1,8 +1,8 @@
 import {references} from '../shared/file-references.cjs';
 export const fileSize=bytes=>bytes<1024?`${bytes} B`:bytes<1024*1024?`${(bytes/1024).toFixed(1)} KB`:`${(bytes/1024/1024).toFixed(1)} MB`;
-export function transferAttachment(file,image=false,location='本机') {
+export function transferAttachment(file,image=false) {
  const reference=encodeURI(file.path.replaceAll('\\','/')).replaceAll('#','%23');
- return {name:file.name,transferId:file.id,input:image?{type:'localImage',path:file.path}:{type:'text',text:`${location}文件：[${file.name.replace(/[\[\]\\]/g,'\\$&')}](<${reference}>)`,text_elements:[]}};
+ return {name:file.name,transferId:file.id,input:image?{type:'localImage',path:file.path}:{type:'text',text:`本机文件：[${file.name.replace(/[\[\]\\]/g,'\\$&')}](<${reference}>)`,text_elements:[]}};
 }
 export function chatFiles(items) {
  const found=new Map();

@@ -1,7 +1,7 @@
 import React,{useState,useEffect,useRef,useMemo,useImperativeHandle} from 'react';
 import {chatFiles,fileSize,uploadFile,downloadFile,saveDownload} from './transfer-client.js';
 import './transfer.css';
-export default function FileTransfer({ref,open,onClose,call,capability,online,items,threadId,onAttach,isServer=false}) {
+export default function FileTransfer({ref,open,onClose,call,capability,online,items,threadId,onAttach}) {
  const [files,setFiles]=useState([]),[cursor,setCursor]=useState(null),[busy,setBusy]=useState(null),[error,setError]=useState(''),[notice,setNotice]=useState(''),[loading,setLoading]=useState(false);
  const picker=useRef(),dialog=useRef(),operation=useRef(),mounted=useRef(true);
  const supported=capability?.version===1,linked=useMemo(()=>chatFiles(items),[items]);
@@ -24,7 +24,7 @@ export default function FileTransfer({ref,open,onClose,call,capability,online,it
   finally{operation.current=null;if(mounted.current)setBusy(null);}
  };
  const upload=(selected,onUploaded)=>{
-  if(!online||!supported){setError(!online?(isServer?'服务器尚未连接，请稍后重试。':'本机尚未连接，请连接后再上传。'):'当前运行端尚未支持上传，请更新网页后重连。');return Promise.resolve(false);}
+  if(!online||!supported){setError(!online?'本机尚未连接，请连接后再上传。':'当前插件尚未支持上传，请更新“网页聊天”插件后重连。');return Promise.resolve(false);}
   return run('准备上传',async(signal,onProgress)=>{
   let count=0;
   for(const file of selected){
@@ -33,7 +33,7 @@ export default function FileTransfer({ref,open,onClose,call,capability,online,it
    const result=await uploadFile(call,file,capability,{signal,onProgress});count++;
    if(mounted.current){setFiles(previous=>[result,...previous.filter(entry=>entry.id!==result.id)]);onUploaded?.(result,file);}
   }
-  if(mounted.current)setNotice(onUploaded?`${count} 个文件已加入聊天附件。`:`${count} 个文件已保存到${isServer?'服务器':'本机'}，可点击“加入聊天”。`);
+  if(mounted.current)setNotice(onUploaded?`${count} 个文件已加入聊天附件。`:`${count} 个文件已保存到本机，可点击“加入聊天”。`);
  });};
  useImperativeHandle(ref,()=>({upload}));
  const download=(name,method,params)=>run('下载 '+name,async(signal,onProgress)=>{
@@ -47,18 +47,18 @@ export default function FileTransfer({ref,open,onClose,call,capability,online,it
  };
  return <div className="modal-backdrop" onClick={onClose}><section ref={dialog} tabIndex={-1} className="transfer-modal" role="dialog" aria-modal="true" aria-label="传输文件" onClick={e=>e.stopPropagation()} onKeyDown={keyDown}>
   <header><h2>传输文件</h2><button aria-label="关闭文件传输" onClick={onClose}>×</button></header>
-  <p className="transfer-hint">上传到{isServer?'服务器工作区':'运行 Codex 的电脑'}，或将文件下载到当前设备。每个文件最大 64 MB。</p>
-  {!online?<p className="transfer-warning" role="status">{isServer?'服务器尚未连接，请稍后重试。':'本机尚未连接，请保持 Codex Forge 和网页聊天插件运行。'}</p>:!supported&&<p className="transfer-warning" role="status">当前运行端尚未支持上传，请更新网页后重连。聊天中的文件仍可下载。</p>}
+  <p className="transfer-hint">上传到运行 Codex 的电脑，或将文件下载到当前设备。每个文件最大 64 MB。</p>
+  {!online?<p className="transfer-warning" role="status">本机尚未连接，请保持 Codex Forge 和网页聊天插件运行。</p>:!supported&&<p className="transfer-warning" role="status">当前本机插件尚未支持上传，请更新“网页聊天”插件后重连。聊天中的文件仍可下载。</p>}
   <div className="transfer-upload"><input ref={picker} hidden type="file" multiple onChange={e=>{const selected=[...e.target.files];e.target.value='';if(selected.length)void upload(selected);}}/><button className="primary" disabled={!online||!supported||!!busy} onClick={()=>picker.current.click()}>选择文件上传</button><span>支持任意文件格式</span></div>
   {busy&&<div className="transfer-progress" role="status"><div><span>{busy.label}</span><button onClick={()=>operation.current?.abort()}>取消传输</button></div><progress max={busy.total||1} value={busy.done}/><small>{fileSize(busy.done)} / {fileSize(busy.total)} · {busy.total?Math.round(busy.done/busy.total*100):0}%</small></div>}
   {error&&<p className="error-text" role="alert">{error}</p>}{notice&&<p className="transfer-notice" role="status">{notice}</p>}
-  <div className="transfer-section"><h3>{isServer?'已上传到服务器':'已上传到本机'}</h3>{!files.length&&<p className="transfer-hint">{loading?'正在读取…':'还没有已上传的文件'}</p>}
+  <div className="transfer-section"><h3>已上传到本机</h3>{!files.length&&<p className="transfer-hint">{loading?'正在读取…':'还没有已上传的文件'}</p>}
    {files.map(file=><div className="transfer-file" key={file.id}><div><strong>{file.name}</strong><small>{fileSize(file.size)} · {new Date(file.createdAt).toLocaleString()}</small><small className="transfer-path" title={file.path}>{file.path}</small></div><div className="transfer-actions"><button disabled={!online||!!busy} onClick={()=>{onAttach(file);setNotice('已加入输入框：'+file.name+'，点击发送后 Codex 才会读取。');}}>加入聊天</button><button disabled={!online||!!busy} onClick={()=>void download(file.name,'transfer/read',{id:file.id})}>下载</button></div></div>)}
    {cursor!==null&&<button disabled={loading||!online||!!busy} onClick={()=>void more()}>加载更多文件</button>}
   </div>
-  <div className="transfer-section"><h3>当前聊天的文件</h3><p className="transfer-hint">来自已加载的消息；需要更早的文件时，先在聊天中加载历史消息。</p>{!linked.length&&<p className="transfer-hint">{threadId?'当前消息中没有文件链接':'选择聊天后，可在这里下载消息中的文件。'}</p>}
+  <div className="transfer-section"><h3>当前聊天的文件</h3><p className="transfer-hint">来自已加载的消息；需要更早的文件时，先在聊天中加载历史消息。</p>{!linked.length&&<p className="transfer-hint">{threadId?'当前消息中没有本机文件链接':'选择聊天后，可在这里下载消息中的本机文件。'}</p>}
    {linked.map(file=><div className="transfer-file" key={file.reference}><div><strong>{file.name}</strong><small className="transfer-path" title={file.reference}>{file.reference}</small></div><div className="transfer-actions"><button disabled={!online||!!busy} onClick={()=>void download(file.name,'attachment/read',{threadId,turnId:file.item.turnId,itemId:file.item.id,reference:file.reference})}>下载</button></div></div>)}
   </div>
-  <p className="transfer-hint transfer-footer">上传完成的文件会保留在{isServer?'服务器工作区':'本机'}。关闭面板后传输继续，锁定网页会取消未完成的传输。</p>
+  <p className="transfer-hint transfer-footer">上传完成的文件会保留在本机。关闭面板后传输继续，锁定网页会取消未完成的传输。</p>
  </section></div>;
 }

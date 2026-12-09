@@ -50,7 +50,6 @@ function createConnector(forge, options = {}) {
     }
     if (/^transfer\/(create|write|finish|cancel|list|read)$/.test(method)) return transfers[method.slice(9)](params||{});
     if (method === 'pending') return forge.request('remoteChat.pending', {});
-    if (method === 'usageSnapshot') return forge.request('remoteChat.usageSnapshot', params);
     if (method === 'screenshot') return forge.request('remoteChat.screenshot', params);
     if (method === 'respond') return forge.request('remoteChat.respond', params);
     if (method === 'attachment/read') return readAttachment(forge,params);

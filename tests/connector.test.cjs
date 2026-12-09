@@ -41,22 +41,3 @@ test('connection callbacks retain plugin lifecycle context after panel calls fin
   assert.equal(observed,undefined,'Background events inherited a completed panel call');
  }
 });
-
-test('web connector reads the selected thread usage snapshot through Forge',async t=>{
- const folder=fs.mkdtempSync(path.join(os.tmpdir(),'forge-web-usage-'));t.after(()=>fs.rmSync(folder,{recursive:true,force:true}));
- const server=new WebSocketServer({host:'127.0.0.1',port:0});await once(server,'listening');
- const calls=[],usage={last:{totalTokens:12},modelContextWindow:258400};
- const c=createConnector({request:async(method,args,{signal}={})=>{
-  if(method==='remoteChat.bootstrap')return {connected:true,cursor:0,connectionEpoch:'usage-test'};
-  if(method==='remoteChat.events')return new Promise((_resolve,reject)=>signal.addEventListener('abort',()=>reject(Error('cancelled')),{once:true}));
-  calls.push({method,args});return {threadId:args.threadId,tokenUsage:usage};
- }},{connectionFile:path.join(folder,'connection.json'),allowLocal:true});
- t.after(async()=>{await c.stop();for(const ws of server.clients)ws.terminate();await new Promise(resolve=>server.close(resolve));});
- const connected=once(server,'connection');
- await c.configure({url:'http://127.0.0.1:'+server.address().port,token:'a'.repeat(32)});
- const [device]=await connected,reply=once(device,'message');
- device.send(JSON.stringify({type:'call',id:'usage-call',requestId:'usage-request',method:'usageSnapshot',params:{threadId:'thread-a'}}));
- const [bytes]=await reply,message=JSON.parse(bytes.toString());
- assert.deepEqual(calls.at(-1),{method:'remoteChat.usageSnapshot',args:{threadId:'thread-a'}});
- assert.deepEqual(message,{type:'reply',id:'usage-call',result:{threadId:'thread-a',tokenUsage:usage}});
-});
