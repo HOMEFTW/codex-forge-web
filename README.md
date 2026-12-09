@@ -2,7 +2,7 @@
 
 通过自己的 HTTPS 网页访问本机 Codex：查看历史、继续聊天、选择模型与思考强度、切换 Fast、查看工具执行并处理支持的审批。模型调用和文件操作仍由桌面客户端完成。
 
-本项目配套 **Codex Forge 0.9.6 / API 7**，官方客户端基线为 `26.1201.5006.0`。网页聊天已内置在 Forge 中，首次安装默认停用；在插件管理中审阅权限后启用。详见 [0.9.6 配套说明](docs/RELEASE-0.9.6.md)。
+本项目配套 **Codex Forge 0.9.7 / API 7**，官方客户端基线为 `26.1201.5006.0`。网页聊天已内置在 Forge 中，首次安装默认停用；在插件管理中审阅权限后启用。详见 [0.9.7 配套说明](docs/RELEASE-0.9.7.md)。
 
 ```text
 手机 / 电脑浏览器 ── HTTPS / WSS ── 自己的云服务器
@@ -217,7 +217,7 @@ nginx 转发 HTTPS 和 WebSocket 到 `127.0.0.1:8787`；模板已包含 Upgrade�
 
 ### 7. 连接本机 Forge
 
-1. 从 [Forge Releases](https://github.com/HOMEFTW/codex-forge/releases) 安装配套的 Forge 0.9.5 / API 7 客户端。使用旧版时先保存任务，再按发行说明升级。
+1. 从 [Forge Releases](https://github.com/HOMEFTW/codex-forge/releases) 安装配套的 Forge 0.9.7 / API 7 客户端。使用旧版时先保存任务，再按发行说明升级。
 2. 在“插件管理”中找到“网页聊天”，审阅 `backend.node`、`remote.control` 等声明权限并启用。
 3. 打开“网页聊天”面板，填写：
    - 网页地址：`https://chat.example.com`，与服务器 `origin` 完全一致。
