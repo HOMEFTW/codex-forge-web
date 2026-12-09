@@ -1,11 +1,9 @@
-import React, {useState,useEffect,useLayoutEffect,useRef,useCallback,useMemo} from 'react';
+import React, {useState,useEffect,useRef,useCallback,useMemo} from 'react';
 import {createRoot} from 'react-dom/client';
 import {ChatClient} from './client.js';
 import {PredictionClient} from './prediction.js';
 import {mergeItems,applyEvent,loadHistoryPage,loadThreadSession} from './history.js';
 import {loadThreadPage} from './thread-list.js';
-import {describeThreadStartFailure} from './thread-start.js';
-import {scrollApprovalCardIntoView} from './approval-scroll.js';
 import {ThreadActivity} from './thread-activity.js';
 import Approval,{ApprovalAvailability} from './Approval.jsx';
 import PasswordSettings from './PasswordSettings.jsx';
@@ -161,12 +159,12 @@ function App({runtime,chooseRuntime,runtimeDrafts}) {
  const selectedId=selected?.id;
  const relevantApprovals=useMemo(()=>selectedId?approvals.filter(r=>pendingThread(r)===selectedId):[],[approvals,selectedId]);
  const visibleApprovalIds=useRef(new Set());
- useLayoutEffect(()=>{
+ useEffect(()=>{
   const ids=new Set(auth&&!locked?relevantApprovals.map(r=>r.id):[]);
-  const newApprovalId=[...ids].reverse().find(id=>!visibleApprovalIds.current.has(id));
+  const hasNewApproval=[...ids].some(id=>!visibleApprovalIds.current.has(id));
   visibleApprovalIds.current=ids;
   const el=scrollRef.current;
-  if(newApprovalId&&el){autoScroll.current=true;return scrollApprovalCardIntoView(el,newApprovalId);}
+  if(hasNewApproval&&el){autoScroll.current=true;el.scrollTop=el.scrollHeight;}
  },[auth,locked,relevantApprovals]);
  useEffect(()=>{const close=e=>{if(!e.target.closest('[data-popover]'))setPopover(null);};document.addEventListener('pointerdown',close);return()=>document.removeEventListener('pointerdown',close);},[]);
  useEffect(()=>{if(!auth||locked)return;const key=e=>{if((e.ctrlKey||e.metaKey)&&e.key==='k'){e.preventDefault();setSidebar(true);document.querySelector('#search')?.focus();}if((e.ctrlKey||e.metaKey)&&e.key==='n'){e.preventDefault();newChatRef.current();}if(e.key==='Escape'){setPopover(null);setSettings(false);} };document.addEventListener('keydown',key);return()=>document.removeEventListener('keydown',key);},[auth,locked]);
@@ -203,21 +201,13 @@ function App({runtime,chooseRuntime,runtimeDrafts}) {
   setSending(true);setError('');const text=draft,files=[...attachments];draftsRef.current.delete(selectedRef.current?.id||'new');let target=selectedRef.current;
   try{
    // 本机 Forge 在新会话的第一个 turn/start 后生成标题。
-   if(!target){
-    const params={cwd:cwd||null,model:model||null,serviceTier:tier==='default'?null:tier,...(project?.id?{projectId:project.id}:{})};
-    const result=await call('thread/start',params);
-    target=result.thread;selectedRef.current=target;setSelected(target);++selectionVersion.current;
-   }
+   if(!target){const result=await call('thread/start',{cwd:cwd||null,model:model||null,serviceTier:tier==='default'?null:tier,...(project?.id?{projectId:project.id}:{})});target=result.thread;selectedRef.current=target;setSelected(target);++selectionVersion.current;}
    const input=[...(text.trim()?[{type:'text',text,text_elements:[]}]:[]),...files.map(f=>f.input)];
    const userId=crypto.randomUUID();setItems(prev=>[...prev,{id:'optimistic-'+userId,type:'userMessage',content:input,optimistic:true}]);setDraft('');setAttachments([]);autoScroll.current=true;
    if(activeTurn){await call('turn/steer',{threadId:target.id,expectedTurnId:activeTurn,input});}
    else{const version=selectionVersion.current,revision=turnRevision.current;const params={threadId:target.id,input,model,effort,serviceTier:tier==='default'?null:tier,serviceTierForTurn:tier,clientUserMessageId:userId,collaborationMode:{mode,settings:{model,reasoning_effort:effort,developer_instructions:null}}};const r=await call('turn/start',params);if(selectedRef.current?.id===target.id&&version===selectionVersion.current&&revision===turnRevision.current)setActiveTurn(r.turn?.status==='inProgress'?r.turn.id:null);}
    report(()=>loadThreadsRef.current());
-  }catch(e){
-   const failure=target?{message:e.message,openWorkingDirectory:false}:describeThreadStartFailure(e);
-   setError(failure.message);if(failure.openWorkingDirectory)setPopover('cwd');
-   setDraft(prev=>prev||text);setAttachments(prev=>prev.length?prev:files);setItems(prev=>prev.filter(i=>!i.optimistic));
-  }finally{setSending(false);}
+  }catch(e){setError(e.message);setDraft(prev=>prev||text);setAttachments(prev=>prev.length?prev:files);setItems(prev=>prev.filter(i=>!i.optimistic));}finally{setSending(false);}
  };
  const attachTransferred=(file,target=selectedRef.current?.id||'new',image=isServer&&/\.(png|jpe?g|webp|gif)$/i.test(file.name))=>{
   const attachment=transferAttachment(file,image,isServer?'服务器':'本机'),append=previous=>previous.some(item=>item.transferId===file.id)?previous:[...previous,attachment];

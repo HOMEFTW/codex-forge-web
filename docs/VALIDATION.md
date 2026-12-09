@@ -1,13 +1,5 @@
 # 验证说明
 
-## Forge 0.9.7 配套修复（2026-12-09）
-
-- `node --test tests/thread-start.test.cjs tests/approval-scroll.test.cjs`：5 项通过，覆盖失效工作目录提示、草稿保留契约、桌面长历史和手机视口中的审批卡片底部定位。
-- `FORGE_WEB_BUILD_DIR=output/approval-scroll/build-after npm run build`：网页、内置插件和中转构建成功；同一输出目录下的 `npm test`：101 项通过、0 失败，3 项需真实 Codex CLI / 原生 app-server 的集成用例按环境跳过。
-- 使用本机模拟桌面连接执行真实浏览器流程：用户给出的普通 Markdown PDF 链接原样送入 `turn/start`；故意失效的默认工作目录触发可操作提示并保留草稿；改成存在的目录后成功发送。审批滚动在桌面长历史和 390 px 手机视口中检查卡片边界与滚动距离。
-- 本地 Forge runtime 对应的 API 6 定向回归 19 项通过；Forge MSI/Portable 以及嵌入客户端的原生打包验证记录于 Forge 仓库 `docs/VALIDATION.md`。
-- 未部署服务器或重启客户端；GitHub 发布状态以远端回读结果为准。
-
 ## Forge 0.9.5 配套构建（2026-12-08）
 
 - 网页插件版本和 Forge 兼容范围同步至 0.9.5 / API 7；生产模型目录移除了测试模型指令。
