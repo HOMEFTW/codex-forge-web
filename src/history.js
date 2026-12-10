@@ -54,4 +54,7 @@ export function applyEvent(previous, event) {
   if (!found) result.push({id:p.itemId,turnId:p.turnId,type:method==='item/plan/delta'?'plan':field==='text'?'agentMessage':'commandExecution',[field]:p.delta || ''});
   return result;
 }
+export function updateThreadUsage(cache,threadId,usage) { if(threadId)cache.set(threadId,usage); return usage; }
+export function getThreadUsage(cache,threadId) { return threadId?cache.get(threadId)??null:null; }
+
 export const messageText = item => item.text || (typeof item.content==='string'?item.content:(item.content||item.contentItems)?.filter(c => ['text','input_text','inputText'].includes(c.type)).map(c => c.text).join('\n')) || '';

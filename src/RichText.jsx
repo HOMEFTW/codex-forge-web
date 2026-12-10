@@ -23,10 +23,14 @@ md.renderer.rules.image=(tokens,index,options,env,self)=>{
  return imageUrl(ref)?image(tokens,index,options,env,self):`<span>${md.utils.escapeHtml(tokens[index].content||'图片不可用')}</span>`;
 };
 
-export function CopyButton({text,label='复制'}) {
+export function CopyButton({text,label='复制',className='copy-control',failureLabel='复制失败，请手动选择文字'}) {
  const [copied,setCopied]=useState(false),[error,setError]=useState(''),timer=useRef();
  useEffect(()=>()=>clearTimeout(timer.current),[]);
- return <button className="copy-control" title={error||label} aria-label={label} onClick={async()=>{try{await navigator.clipboard.writeText(text||'');setCopied(true);timer.current=setTimeout(()=>setCopied(false),1500);}catch{setError('复制失败，请手动选择文字');}}}>{error|| (copied?'已复制':label)}</button>;
+ return <button className={className} title={error||label} aria-label={label} onClick={async()=>{
+  clearTimeout(timer.current);
+  try{await navigator.clipboard.writeText(text||'');setError('');setCopied(true);timer.current=setTimeout(()=>setCopied(false),1500);}
+  catch{setCopied(false);setError(failureLabel);}
+ }}>{error||(copied?'已复制':label)}</button>;
 }
 
 export function Diff({text,kind}) {

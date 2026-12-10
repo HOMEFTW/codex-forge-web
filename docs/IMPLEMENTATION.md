@@ -30,7 +30,7 @@ HTML、Mermaid 和原生 visualize 指令使用独立 iframe。预览是 opaque 
 
 ## 审批与权限
 
-支持普通命令/文件审批、requestUserInput、MCP 表单和 URL 确认。具有原生审批桥的宿主在 pending 与 server/request 中提供 `remoteApproval:{supported,reason}`，网页仅在 supported 为 true 时开放 Codex Apps 接受确认；false 表示整条请求在桌面处理，隐藏全部响应按钮。旧宿主缺少元数据时继续保留 Codex Apps 的桌面接受限制。
+支持普通命令/文件审批、requestUserInput、MCP 表单和 URL 确认。具有原生审批桥的宿主在 pending 与 server/request 中提供 `remoteApproval:{supported,reason}`，网页仅在 supported 为 true 时开放 Codex Apps 接受确认；false 表示整条请求在桌面处理，隐藏全部响应按钮。宿主根据原生请求提供可选的 `remoteApproval.acceptForSession`（命令、文件）或 `remoteApproval.persist`（MCP 表单的 `session` / `always`）；网页只按宿主明确提供的范围显示会话级、持久审批按钮。缺少这些字段的旧宿主继续使用单次审批。
 
 所有响应仅由用户点击或提交表单触发，携带 `userConfirmed:true`；宿主保留实际执行、线程、账户和最终发送前授权检查。`item/permissions/requestApproval` 显示请求范围，允许响应为原 permissions 加 `scope:'turn'`，拒绝为 `permissions:{},scope:'turn'`。没有提供修改宿主安全配置或持久授权规则的远程接口。bootstrap 的 `approvalStatus` 或旧 `approvalMethods:[]` 表示适配未接通时，网页显示明确状态。
 

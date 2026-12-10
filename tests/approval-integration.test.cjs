@@ -10,7 +10,7 @@ test('browser protocol carries native utility Computer Use approvals through rel
  const {createNativeApprovalHost}=require(path.join(hostRoot,'tests/fixtures/remote-approval-host.cjs'));
  const {loopback}=require(path.join(hostRoot,'tests/fixtures/native-rpc-loopback.cjs'));
  const {RemoteChat}=require(path.join(hostRoot,'runtime/remote-chat.cjs'));
- const native=await createNativeApprovalHost(),wire=loopback(native.rpc,native.bridge),service=new RemoteChat();
+ const native=await createNativeApprovalHost(),wire=loopback(native.rpc,native.bridge,native.control),service=new RemoteChat();
  const root=fs.mkdtempSync(path.join(os.tmpdir(),'forge-web-approval-'));
  let relay,connector,ws;const pending=new Map();
  t.after(async()=>{
@@ -36,13 +36,17 @@ test('browser protocol carries native utility Computer Use approvals through rel
  await once(ws,'open');
  const call=(method,params={})=>new Promise((resolve,reject)=>{const id=crypto.randomUUID(),timer=setTimeout(()=>{pending.delete(id);reject(Error('Timed out: '+method));},5000);pending.set(id,{resolve,reject,timer});ws.send(JSON.stringify({type:'call',id,method,params}));});
  const bootstrap=await call('bootstrap');assert.equal(bootstrap.approvalStatus.state,'ready');assert(bootstrap.approvalMethods.includes('item/permissions/requestApproval'));
- native.humanRequest({id:71,method:'mcpServer/elicitation/request',params:{threadId:'background-thread',turnId:'T',serverName:'node_repl',mode:'form',message:'Allow this Computer Use operation?',requestedSchema:{type:'object',properties:{}},_meta:{codex_approval_kind:'mcp_tool_call',connector_id:'computer-use',tool_name:'click',tool_params:{app:'fixture'}}}});
+ native.humanRequest({id:71,method:'mcpServer/elicitation/request',params:{threadId:'background-thread',turnId:'T',serverName:'node_repl',mode:'form',message:'Allow this Computer Use operation?',requestedSchema:{type:'object',properties:{}},_meta:{codex_approval_kind:'mcp_tool_call',connector_id:'computer-use',tool_name:'click',tool_params:{app:'fixture'},persist:'session'}}});
  await wait(()=>events.some(event=>event.method==='server/request'));
  const request=(await call('pending')).requests[0];assert.equal(request.remoteApproval.supported,true);assert.equal(request.params.serverName,'node_repl');assert.equal(native.replies.length,0);
- assert.equal(events.find(event=>event.method==='server/request').params.id,request.id);
- const answer={requestId:request.id,threadId:'background-thread',result:{action:'accept',content:{}},userConfirmed:true};
+ assert.deepEqual(request.remoteApproval.persist,['session']);
+ const event=events.find(event=>event.method==='server/request');
+ assert.equal(event.params.id,request.id);assert.deepEqual(event.params.remoteApproval,request.remoteApproval);
+ const answer={requestId:request.id,threadId:'background-thread',result:{action:'accept',content:{},_meta:{persist:'session'}},userConfirmed:true};
  await assert.rejects(call('respond',{...answer,userConfirmed:false}),/逐次确认/);
+ await assert.rejects(call('respond',{...answer,result:{...answer.result,_meta:{persist:'always'}}}),/持久确认/);
  assert.deepEqual(await call('respond',answer),{accepted:true});assert.equal(native.replies.length,1);assert.equal(native.replies[0].id,71);
+ assert.equal(native.replies[0].result._meta.persist,'session');
  await assert.rejects(call('respond',answer),/过期|处理/);assert.equal(native.replies.length,1);
  await wait(()=>events.some(event=>event.method==='serverRequest/resolved'&&event.params.requestId===request.id));
  native.humanRequest({id:72,method:'item/permissions/requestApproval',params:{threadId:'background-thread',turnId:'T',itemId:'tool',cwd:root,startedAtMs:1,permissions:{network:{enabled:true}}}});

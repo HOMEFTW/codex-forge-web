@@ -3,6 +3,16 @@ const {test}=require('node:test'),assert=require('node:assert/strict'),fs=requir
 const hostRoot=path.resolve(__dirname,'../../codex-forge');
 const {ForgeRegistry}=require(path.join(hostRoot,'runtime/forge-registry.cjs'));
 const {pluginResponse}=require(path.join(hostRoot,'runtime/forge-content.cjs'));
+test('built distribution contains exactly the current web, plugin and relay files',()=>{
+ const dist=path.resolve(__dirname,'../dist');
+ const expected={
+  plugin:['THIRD-PARTY-NOTICES.txt','backend.cjs','panel.html','plugin.json'],
+  relay:['THIRD-PARTY-NOTICES.txt','server.cjs'],
+  web:['THIRD-PARTY-NOTICES.txt','app.css','app.js','favicon.svg','index.html','mermaid.js','plugin-frame.html','plugin-frame.js','render.css','render.html','render.js'],
+ };
+ assert.deepEqual(fs.readdirSync(dist).sort(),Object.keys(expected));
+ for(const [directory,files] of Object.entries(expected))assert.deepEqual(fs.readdirSync(path.join(dist,directory)).sort(),files,directory);
+});
 test('built-in API7 package renders through real Forge CSP with inline panel script and starts disabled',async t=>{
  const root=fs.mkdtempSync(path.join(require('node:os').tmpdir(),'forge-web-manifest-'));t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
  const bundledRoot=path.join(root,'bundled'),plugin=path.join(bundledRoot,'forge.web-chat');fs.mkdirSync(bundledRoot);

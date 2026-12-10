@@ -1,6 +1,6 @@
 const {test}=require('node:test'),assert=require('node:assert/strict'),{buildSync}=require('esbuild'),vm=require('node:vm');
 const moduleValue={exports:{}};vm.runInNewContext(buildSync({entryPoints:[require('node:path').resolve(__dirname,'../src/Approval.jsx')],bundle:true,platform:'node',format:'cjs',write:false,external:['react']}).outputFiles[0].text,{module:moduleValue,exports:moduleValue.exports,require});
-const {formContent,default:Approval}=moduleValue.exports,React=require('react'),{renderToStaticMarkup}=require('react-dom/server');
+const {formContent,elicitationPersistenceOptions,elicitationResult,default:Approval}=moduleValue.exports,React=require('react'),{renderToStaticMarkup}=require('react-dom/server');
 const render=request=>renderToStaticMarkup(React.createElement(Approval,{request,onRespond(){throw Error('Rendering must not approve a request');}}));
 test('MCP forms preserve boolean false and numeric answers, and special approvals stay on desktop',()=>{
  const values=formContent({properties:{ok:{type:'boolean'},count:{type:'integer'},optional:{type:'string'}},required:['ok','count']},{ok:'false',count:'3'});assert.equal(values.ok,false);assert.equal(values.count,3);assert.equal('optional'in values,false);
@@ -14,6 +14,19 @@ test('host-approved remote MCP cards expose confirmation while old desktop-only 
  const html=render(request);assert.match(html,/允许一次/);assert.doesNotMatch(html,/请到本机/);
  const restricted=render({...request,remoteApproval:{supported:false,reason:'账户验证需要在桌面完成'}});
  assert.match(restricted,/账户验证需要在桌面完成/);assert.doesNotMatch(restricted,/允许一次|提交回答/);
+});
+
+test('MCP persistence buttons mirror advertised scope and send native persist metadata',()=>{
+ assert.deepEqual(Array.from(elicitationPersistenceOptions('always')),['always']);
+ assert.deepEqual(Array.from(elicitationPersistenceOptions(['session','always','future'])),['session','always']);
+ const schema={type:'object',properties:{approved:{type:'boolean'}},required:['approved']};
+ assert.deepEqual(JSON.parse(JSON.stringify(elicitationResult(schema,{approved:'true'},'always'))),{action:'accept',content:{approved:true},_meta:{persist:'always'}});
+ assert.deepEqual(JSON.parse(JSON.stringify(elicitationResult(schema,{approved:'false'},'session'))),{action:'accept',content:{approved:false},_meta:{persist:'session'}});
+ const base={id:'app',method:'mcpServer/elicitation/request',remoteApproval:{supported:true,reason:null},params:{threadId:'thread',serverName:'fixture',mode:'form',_meta:{persist:['session','always']},requestedSchema:{type:'object',properties:{approved:{type:'boolean'}}}}};
+ const legacy=render(base);assert.match(legacy,/提交回答/);assert.doesNotMatch(legacy,/始终允许|本次会话允许/);
+ const html=render({...base,remoteApproval:{...base.remoteApproval,persist:['session','always']}});assert.match(html,/提交回答/);assert.match(html,/本次会话允许/);assert.match(html,/始终允许/);
+ const sessionOnly=render({...base,remoteApproval:{...base.remoteApproval,persist:['session']},params:{...base.params,_meta:{persist:'session'}}});assert.match(sessionOnly,/本次会话允许/);assert.doesNotMatch(sessionOnly,/始终允许/);
+ const noPersistence=render({...base,params:{...base.params,_meta:{}}});assert.doesNotMatch(noPersistence,/始终允许|本次会话允许/);
 });
 
 test('permission requests show their real scope and offer only a turn-scoped grant or rejection',()=>{
@@ -31,9 +44,15 @@ test('missing native approval integration is visible until the host reports it r
  assert.equal(notice(null),'');
 });
 
-test('managed command approvals offer only supported single-request decisions',()=>{
+test('command and file approvals require host support for session decisions',()=>{
  const request={id:'command',method:'item/commandExecution/requestApproval',params:{threadId:'thread',command:'node --version',availableDecisions:['accept','acceptForSession','decline','cancel']}};
- const managed=render({...request,remoteApproval:{supported:true,reason:null}});
- assert.match(managed,/允许一次/);assert.match(managed,/拒绝/);assert.doesNotMatch(managed,/本次会话允许/);
- assert.match(render(request),/本次会话允许/);
+ for(const method of ['item/commandExecution/requestApproval','item/fileChange/requestApproval']){
+  const legacy=render({...request,method,remoteApproval:{supported:true,reason:null}});
+  assert.match(legacy,/允许一次/);assert.match(legacy,/拒绝/);assert.doesNotMatch(legacy,/始终允许|本次会话允许/);
+  const remoteApproval={supported:true,reason:null,acceptForSession:true};
+  const managed=render({...request,method,remoteApproval});
+  assert.match(managed,/允许一次/);assert.match(managed,/本次会话允许/);assert.doesNotMatch(managed,/始终允许/);
+  assert.doesNotMatch(render({...request,method,remoteApproval,params:{threadId:'thread',availableDecisions:['accept','decline']}}),/始终允许|本次会话允许/);
+ }
+ assert.doesNotMatch(render(request),/始终允许|本次会话允许/);
 });

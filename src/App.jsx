@@ -2,7 +2,7 @@ import React, {useState,useEffect,useRef,useCallback,useMemo} from 'react';
 import {createRoot} from 'react-dom/client';
 import {ChatClient} from './client.js';
 import {PredictionClient} from './prediction.js';
-import {mergeItems,applyEvent,loadHistoryPage,loadThreadSession} from './history.js';
+import {mergeItems,applyEvent,loadHistoryPage,loadThreadSession,getThreadUsage,updateThreadUsage} from './history.js';
 import {loadThreadPage} from './thread-list.js';
 import {ThreadActivity} from './thread-activity.js';
 import Approval,{ApprovalAvailability} from './Approval.jsx';
@@ -13,6 +13,7 @@ import RightSidebar from './RightSidebar.jsx';
 import {agentInfo,threadTitle,mainThreads} from './subagents.js';
 import {transferAttachment} from './transfer-client.js';
 import Transcript from './Transcript.jsx';
+import {CopyButton} from './RichText.jsx';
 import ModelOptions from './ModelOptions.jsx';
 import {modelId,modelLabel,modelTiers,modelSettings} from './models.js';
 import {searchResults} from './render-data.js';
@@ -36,6 +37,7 @@ function App() {
  const[locked,setLocked]=useState(()=>sessionStorage.getItem('forge-web-locked')==='1'),[locking,setLocking]=useState(()=>sessionStorage.getItem('forge-web-locked')==='1'),[lockError,setLockError]=useState('');
  const[auth,setAuth]=useState(null),[connection,setConnection]=useState({connected:false,online:false}),[threads,setThreads]=useState([]),[listCursor,setListCursor]=useState(null),[projects,setProjects]=useState([]),[project,setProject]=useState(null),[models,setModels]=useState([]),[boot,setBoot]=useState(null),[selected,setSelected]=useState(null),[items,setItems]=useState([]),[historyCursor,setHistoryCursor]=useState(null),[activeTurn,setActiveTurn]=useState(null),[approvals,setApprovals]=useState([]),[draft,setDraft]=useState(''),[attachments,setAttachments]=useState([]),[model,setModel]=useState(''),[effort,setEffort]=useState('medium'),[tier,setTier]=useState('default'),[mode,setMode]=useState('default'),[cwd,setCwd]=useState(''),[query,setQuery]=useState(''),[archived,setArchived]=useState(false),[loading,setLoading]=useState(false),[sending,setSending]=useState(false),[error,setError]=useState(''),[popover,setPopover]=useState(null),[sidebar,setSidebar]=useState(true),[settings,setSettings]=useState(false),[theme,setTheme]=useState(localStorage.getItem('forge-web-theme')||'dark'),[usage,setUsage]=useState(null),[pinned,setPinned]=useState(()=>JSON.parse(localStorage.getItem('forge-web-pinned')||'[]'));
  const draftsRef=useRef(new Map()),newChatRef=useRef(),clientRef=useRef(),selectedRef=useRef(null),listVersion=useRef(0),selectionVersion=useRef(0),endRef=useRef(),scrollRef=useRef(),autoScroll=useRef(true),inputRef=useRef(),uploadRef=useRef(),refreshTimer=useRef(),onlineRef=useRef(false);
+ const usageByThread=useRef(new Map());
  const [transferOpen,setTransferOpen]=useState(false),[attaching,setAttaching]=useState(false);
  const transferRef=useRef(),screenshotRef=useRef();
  const [screenshotOpen,setScreenshotOpen]=useState(false),[screenshotBusy,setScreenshotBusy]=useState(false);
@@ -116,11 +118,11 @@ function App() {
    if(event.method==='server/request')setApprovals(prev=>[...prev.filter(x=>x.id!==p.id),p]);
    if(event.method==='serverRequest/resolved')report(reloadPending);
    const id=p.threadId||p.thread?.id;
+   if(event.method==='thread/tokenUsage/updated'){const value=updateThreadUsage(usageByThread.current,id,p.tokenUsage);if(id===selectedRef.current?.id)setUsage(value);}
    if(id===selectedRef.current?.id){
     setItems(prev=>applyEvent(prev,event));
     if(event.method==='turn/started'){++turnRevision.current;setActiveTurn(p.turn?.id||p.turnId);}
     if(event.method==='turn/completed'){++turnRevision.current;const completed=p.turn?.id||p.turnId;setActiveTurn(current=>!completed||current===completed?null:current);if(p.turn?.error)setError(p.turn.error.message||'回合执行失败');report(()=>reloadHistory(id));}
-    if(event.method==='thread/tokenUsage/updated')setUsage(p.tokenUsage);
     if(event.method==='thread/status/changed'&&p.status?.type==='idle'){++turnRevision.current;setActiveTurn(null);}
    }
    if(['thread/started','thread/name/updated','turn/started','turn/completed','thread/status/changed','thread/archived','thread/unarchived'].includes(event.method)){clearTimeout(refreshTimer.current);refreshTimer.current=setTimeout(()=>report(()=>loadThreadsRef.current()),450);}
@@ -136,7 +138,7 @@ function App() {
  const selectThread=async thread=>{
    suspendPrediction();
    saveDraft();restoreDraft(thread.id);
-   const version=++selectionVersion.current;selectedRef.current=thread;setSelected(thread);setItems([]);setHistoryCursor(null);setUsage(null);setActiveTurn(null);setLoading(true);setError('');autoScroll.current=true;
+   const version=++selectionVersion.current;selectedRef.current=thread;setSelected(thread);setItems([]);setHistoryCursor(null);setUsage(getThreadUsage(usageByThread.current,thread.id));setActiveTurn(null);setLoading(true);setError('');autoScroll.current=true;
    if(innerWidth<760)setSidebar(false);
    try{const resume=await loadThreadSession(call,thread);if(version!==selectionVersion.current)return;
     const detail=resume.thread||thread;selectedRef.current={...thread,...detail};setSelected(selectedRef.current);setCwd(resume.cwd||detail.cwd||thread.cwd||'');setModel(resume.model||model);setEffort(resume.reasoningEffort||effort);setTier(resume.serviceTier||'default');
@@ -203,7 +205,11 @@ function App() {
   {sidebar&&<><aside className="sidebar"><div className="brand-row"><button className="brand" onClick={newChat}>Codex <Icon name="down" size={14}/></button><button aria-label="收起侧栏" onClick={()=>setSidebar(false)}><Icon name="sidebar"/></button></div><button className="new-chat" onClick={newChat}><Icon name="new"/>新聊天 <kbd>Ctrl N</kbd></button><div className="search-box"><Icon name="search" size={16}/><input id="search" placeholder="搜索聊天" value={query} onChange={e=>setQuery(e.target.value)}/>{query&&<button aria-label="清除搜索" onClick={()=>setQuery('')}><Icon name="close" size={14}/></button>}</div><div className="sidebar-scroll"><div className="section-label">项目<button aria-label="全部项目" onClick={()=>setProject(null)}><Icon name="folder" size={14}/></button></div>{projects.length?projects.map(p=><button key={p.id} className={'project-row '+(project?.id===p.id?'selected':'')} onClick={()=>{setProject(project?.id===p.id?null:p);setCwd(projectPath(p)||cwd);}}><Icon name="folder" size={16}/><span>{p.name||p.title||shortPath(p.path)}</span></button>):<p className="empty-project">{boot?'没有项目':'正在载入…'}</p>}
    <div className="section-label">{archived?'已归档':project?'项目聊天':'最近'}<button title={archived?'返回最近聊天':'查看归档'} aria-label={archived?'返回最近聊天':'查看归档'} onClick={()=>setArchived(v=>!v)}><Icon name={archived?'back':'archive'} size={14}/></button></div>
    {mainThreads(threads).sort((a,b)=>Number(pinned.includes(b.id))-Number(pinned.includes(a.id))).map(thread=><button key={thread.id} className={'thread-row '+(selected?.id===thread.id?'selected':'')} onClick={()=>report(()=>selectThread(thread))} title={titleOf(thread)}><span className="thread-label"><span>{pinned.includes(thread.id)&&<span className="pin">◇ </span>}{titleOf(thread)}</span></span>{thread.status?.type==='active'&&<span className="running-dot" aria-label="正在运行"/>}{approvals.some(r=>pendingThread(r)===thread.id)&&<span className="attention-dot"/>}</button>)}{!mainThreads(threads).length&&boot&&<p className="empty-project">{query?'没有找到匹配的聊天':'这里还没有聊天'}</p>}{listCursor&&<button className="load-more" onClick={()=>report(()=>loadThreads(true,listCursor))}>加载更多聊天</button>}</div><div className="sidebar-footer"><span className={'connection-dot '+(connection.online?'online':'')}/><span>{connection.online?'本机已连接':connection.connected?'等待本机 Codex':'正在重新连接…'}</span><button aria-label="刷新列表" onClick={()=>report(initialize)}><Icon name="refresh" size={15}/></button><div className="mobile-tools">{lockButton}{screenshotButton}{transferButton}{themeToggle}<button aria-label="设置" onClick={()=>setSettings(true)}><Icon name="settings" size={20}/></button></div></div></aside><div className="sidebar-backdrop" onClick={()=>setSidebar(false)}/></>}
-  <main className="main"><header className="chat-header"><div className="chat-title">{!sidebar&&<button aria-label="打开侧栏" onClick={()=>setSidebar(true)}><Icon name="sidebar"/></button>}<span>{selected?titleOf(selected):''}</span>{selected&&<small>{shortPath(selected.cwd)}</small>}</div><div className="header-actions"><button aria-label="查看子代理" title="子代理" onClick={()=>setSidePanel(sidePanel==='agents'?null:'agents')}><Icon name="chat" size={18}/></button><button className="plugins-nav-button" aria-label="打开插件" title="Forge 插件" onClick={()=>setPluginsOpen(true)}>◇</button>{selected&&<button className="header-project" title={selected.cwd}><Icon name="folder" size={15}/>{shortPath(selected.cwd)}</button>}{selected&&<div data-popover className="menu-anchor"><button aria-label="聊天菜单" onClick={()=>setPopover(popover==='thread'?null:'thread')}><Icon name="more"/></button>{popover==='thread'&&<div className="popover thread-menu"><button onClick={()=>report(changeTitle)}>重命名</button><button onClick={()=>togglePin(selected.id)}>{pinned.includes(selected.id)?'取消置顶':'置顶此聊天'}</button><button onClick={()=>report(fork)}>从此聊天分支</button><button onClick={()=>report(toggleArchive)}>{archived?'恢复聊天':'归档聊天'}</button></div>}</div>}</div></header>
+  <main className="main"><header className="chat-header"><div className="chat-title">{!sidebar&&<button aria-label="打开侧栏" onClick={()=>setSidebar(true)}><Icon name="sidebar"/></button>}<span>{selected?titleOf(selected):''}</span>{selected&&<small>{shortPath(selected.cwd)}</small>}</div><div className="header-actions"><button aria-label="查看子代理" title="子代理" onClick={()=>setSidePanel(sidePanel==='agents'?null:'agents')}><Icon name="chat" size={18}/></button><button className="plugins-nav-button" aria-label="打开插件" title="Forge 插件" onClick={()=>setPluginsOpen(true)}>◇</button>{selected&&<button className="header-project" title={selected.cwd}><Icon name="folder" size={15}/>{shortPath(selected.cwd)}</button>}{selected&&<div data-popover className="menu-anchor"><button aria-label="聊天菜单" onClick={()=>setPopover(popover==='thread'?null:'thread')}><Icon name="more"/></button>{popover==='thread'&&<div className="popover thread-menu">
+   <button onClick={()=>report(changeTitle)}>重命名</button><button onClick={()=>togglePin(selected.id)}>{pinned.includes(selected.id)?'取消置顶':'置顶此聊天'}</button><button onClick={()=>report(fork)}>从此聊天分支</button>
+   <CopyButton key={selected.id} text={'codex://threads/'+encodeURIComponent(selected.id)} label="复制会话深度链接" className="thread-copy" failureLabel="复制失败，请重试"/>
+   <button onClick={()=>report(toggleArchive)}>{archived?'恢复聊天':'归档聊天'}</button>
+  </div>}</div>}</div></header>
    {!connection.online&&<div className="offline-banner"><span className="connection-dot"/> {connection.connected?'请保持本机 Codex Forge 运行，并启用“网页聊天”插件。':'正在重新连接网页服务…'}</div>}
    {connection.online&&<ApprovalAvailability bootstrap={boot}/>}
    {agentInfo(selected)?.parentId&&<div className="chat-parent-link">子代理 · <button onClick={()=>openThread(agentInfo(selected).parentId)}>↑ 返回主会话</button>{agentInfo(selected).role&&<span>{agentInfo(selected).role}</span>}</div>}

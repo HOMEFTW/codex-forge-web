@@ -13,6 +13,6 @@ export default function ModelOptions({models,model,onChoose}){
   {!available&&model&&<p className="model-unavailable" role="status">当前模型：{modelLabel(model,models)}。目录中已不可用，请在本机检查来源或手动选择其他模型。</p>}
   {source!==currentSource&&<p className="model-source-hint">选择下面的模型以切换来源。</p>}
   <div className="menu-label">模型</div>
-  {(group?.models||[]).map(entry=><button key={modelId(entry)} className={'model-option '+(modelId(entry)===model?'chosen':'')} aria-pressed={modelId(entry)===model} onClick={()=>onChoose(entry)}><span><strong>{modelLabel(modelId(entry),models,groups)}</strong><small>{entry.description}</small></span>{modelId(entry)===model&&<span aria-hidden="true">✓</span>}</button>)}
+  {(group?.models||[]).map(entry=><button key={modelId(entry)} className={'model-option '+(modelId(entry)===model?'chosen':'')} aria-pressed={modelId(entry)===model} onClick={()=>onChoose(entry)}><span><strong>{modelLabel(modelId(entry),models,groups)}</strong></span>{modelId(entry)===model&&<span aria-hidden="true">✓</span>}</button>)}
  </>;
 }

@@ -26,3 +26,11 @@ test('reasoning item completion clears its running state before the whole turn f
  const completed=applyEvent(started,{method:'item/completed',params:{turnId:'turn',item}});
  assert.equal(completed[0].status,'completed');assert.equal(completed[0].turnId,'turn');
 });
+
+test('token usage stays attached to its thread while switching between conversations',async()=>{
+ const {getThreadUsage,updateThreadUsage}=await import('../src/history.js'),cache=new Map();
+ updateThreadUsage(cache,'first',{used:42,limit:100});updateThreadUsage(cache,'second',{used:7,limit:80});
+ assert.deepEqual(getThreadUsage(cache,'first'),{used:42,limit:100});
+ assert.deepEqual(getThreadUsage(cache,'second'),{used:7,limit:80});
+ assert.equal(getThreadUsage(cache,'new'),null);
+});
