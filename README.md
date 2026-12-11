@@ -2,7 +2,7 @@
 
 通过自己的 HTTPS 网页访问本机 Codex：查看历史、继续聊天、选择模型与思考强度、切换 Fast、查看工具执行并处理支持的审批。模型调用和文件操作仍由桌面客户端完成。
 
-本项目配套 **Codex Forge 0.9.6 / API 7**。[下载桌面版](https://github.com/HOMEFTW/codex-forge/releases/tag/v0.9.6) · [下载网页部署 ZIP](https://github.com/HOMEFTW/codex-forge-web/releases/download/v0.9.6/Codex-Forge-Web-0.9.6.zip)。网页聊天已内置在 Forge 中，首次安装默认停用；在插件管理中审阅权限后启用。
+本项目配套 **Codex Forge 0.10.0 / API 8**。[下载桌面版](https://github.com/HOMEFTW/codex-forge/releases/tag/v0.10.0) · [下载网页部署 ZIP](https://github.com/HOMEFTW/codex-forge-web/releases/download/v0.10.0/Codex-Forge-Web-0.10.0.zip)。网页聊天已内置在 Forge 中，首次安装默认停用；在插件管理中审阅权限后启用。
 
 ```text
 手机 / 电脑浏览器 ── HTTPS / WSS ── 自己的云服务器
@@ -19,6 +19,7 @@
 - 命令/工具/思考卡片、文件差异、计划、搜索结果、图片、审批问答、HTML/Mermaid 及原生可视化预览。审批持久授权和会话标题由配套客户端的原生能力决定。
 - 白天/黑夜主题、手机布局、每个聊天独立草稿、网页登录口令修改与页面锁定。
 - 双向文件传输：任意格式、单文件最大 64 MB，分块上传/下载、进度、取消及上传后加入聊天。
+- 多智能体聊天室：在桌面审阅并启用插件后，从网页侧栏「归档」下方打开。聊天室使用桌面同一套房间界面和数据；默认 Key、额外 API Key 的 Codex 成员均可在网页逐项审批。外部智能体的授权和审批仍在桌面完成。
 
 点击右上角的锁形按钮可立即隐藏聊天并退出当前网页登录，输入原访问口令后解锁。本机任务继续运行；不刷新页面直接解锁时，会恢复当前聊天及草稿。
 
@@ -64,7 +65,7 @@ API 7 将十个内置插件注册到网页，是否可用继续由桌面的启�
 
 提示词预测复用本机“自动提示词预测”设置：空白输入框在新回合结束后显示建议，按 Tab 或手机点击填入可编辑草稿，仍需自行发送。输入、组词、Esc、添加附件、切换会话、隐藏或锁定页面会取消当前建议。桌面和多个网页共享同一回合采样，刷新历史不补采样；原生预测优先规则保持。
 
-升级时需同时更新服务器的 `web`、`relay` 与桌面的完整 API 7 配套包。仅替换网页插件无法加载新的宿主接口，桌面需完整退出后重新启动并审阅新增权限；原配对和已完成的传输文件保留。旧 API 6 桌面仍可使用基础聊天和文件传输，新功能会显示升级提示。
+使用聊天室需同时更新服务器的 `web`、`relay` 与桌面的完整 API 8 配套包。桌面需完整退出后重新启动，并在插件管理中审阅和启用聊天室；原配对和已完成的传输文件保留。旧 API 6 和 7 宿主仍可使用其已支持的聊天功能。
 
 ## 部署教程
 
@@ -209,7 +210,7 @@ nginx 转发 HTTPS 和 WebSocket 到 `127.0.0.1:8787`；模板已包含 Upgrade�
 
 ### 7. 连接本机 Forge
 
-1. 从 [Forge Releases](https://github.com/HOMEFTW/codex-forge/releases) 安装配套的 Forge 0.9.0 / API 7 客户端。使用旧版时先保存任务，再按发行说明升级。
+1. 从 [Forge Releases](https://github.com/HOMEFTW/codex-forge/releases) 安装配套的 Forge 0.10.0 / API 8 客户端。使用旧版时先保存任务，再按发行说明升级。
 2. 在“插件管理”中找到“网页聊天”，审阅 `backend.node`、`remote.control` 等声明权限并启用。
 3. 打开“网页聊天”面板，填写：
    - 网页地址：`https://chat.example.com`，与服务器 `origin` 完全一致。
@@ -380,7 +381,7 @@ $env:FORGE_NATIVE_HOST_MODULE='C:\path\to\extracted\app-server-host.js'
 node --test tests/approval-integration.test.cjs
 ```
 
-原生测试使用隔离的数据目录和本地模型响应夹具，不调用付费模型。测试与本地模块预览仍需要兼容 API 7 的兄弟 Forge 源码。生产环境不要运行会创建测试设备连接的 `public-smoke.cjs`：中转当前只支持一台设备，它会替换已连接的桌面；优先使用上面的只读验收脚本。
+原生测试使用隔离的数据目录和本地模型响应夹具，不调用付费模型。完整测试和本地模块预览使用同级目录中的配套 Forge 源码。生产环境不要运行会创建测试设备连接的 `public-smoke.cjs`：中转当前只支持一台设备，它会替换已连接的桌面；优先使用上面的只读验收脚本。
 
 各版本的构建、测试和原生链路验证见 [验证说明](docs/VALIDATION.md)。部署模板已做配置生成/真实中转登录测试及 shell 语法检查，尚未在全新 Linux 主机完整执行。实际部署请以上面的 HTTPS、续期模拟和桌面在线检查作为验收。
 

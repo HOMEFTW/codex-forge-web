@@ -1,6 +1,6 @@
 {
   "name": "codex-forge-web",
-  "version": "0.9.6",
+  "version": "0.10.0",
   "private": true,
   "type": "module",
   "scripts": {
@@ -19,7 +19,7 @@
   "devDependencies": {
     "esbuild": "0.28.2"
   },
-  "description": "Browser chat and HTTPS/WSS relay for the Codex Forge API 7 desktop connector",
+  "description": "Browser chat and HTTPS/WSS relay for Codex Forge, including API 8 agent rooms",
   "license": "MIT",
   "repository": {
     "type": "git",
