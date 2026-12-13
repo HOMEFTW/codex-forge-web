@@ -1,11 +1,11 @@
 import React, {useState,useEffect,useRef,useCallback,useMemo} from 'react';
 import {createRoot} from 'react-dom/client';
-import {ChatClient} from './client.js';
+import {ChatClient,isApprovalUncertain} from './client.js';
 import {PredictionClient} from './prediction.js';
 import {mergeItems,applyEvent,loadHistoryPage,loadThreadSession,getThreadUsage,updateThreadUsage} from './history.js';
 import {loadThreadPage} from './thread-list.js';
 import {ThreadActivity} from './thread-activity.js';
-import Approval,{ApprovalAvailability} from './Approval.jsx';
+import Approval,{ApprovalAvailability,ApprovalOutcome} from './Approval.jsx';
 import PasswordSettings from './PasswordSettings.jsx';
 import FileTransfer from './FileTransfer.jsx';
 import DesktopScreenshot from './DesktopScreenshot.jsx';
@@ -40,6 +40,9 @@ function App() {
  const draftsRef=useRef(new Map()),newChatRef=useRef(),clientRef=useRef(),selectedRef=useRef(null),listVersion=useRef(0),selectionVersion=useRef(0),endRef=useRef(),scrollRef=useRef(),autoScroll=useRef(true),inputRef=useRef(),uploadRef=useRef(),refreshTimer=useRef(),onlineRef=useRef(false);
  const usageByThread=useRef(new Map());
  const [transferOpen,setTransferOpen]=useState(false),[attaching,setAttaching]=useState(false);
+ const [approvalSyncError,setApprovalSyncError]=useState(''),[approvalOutcomes,setApprovalOutcomes]=useState({});
+ const approvalScope=useRef({epoch:null,revision:0,read:0,sequence:0});
+ const approvalSubmissions=useRef(new Set());
  const transferRef=useRef(),screenshotRef=useRef();
  const [screenshotOpen,setScreenshotOpen]=useState(false),[screenshotBusy,setScreenshotBusy]=useState(false);
  useEffect(()=>{if(!auth){setScreenshotOpen(false);setScreenshotBusy(false);}},[auth]);
@@ -75,7 +78,31 @@ function App() {
   return()=>{disposed=true;};
  },[locked]);
  useEffect(()=>{document.documentElement.dataset.theme=theme;document.querySelector('meta[name=theme-color]')?.setAttribute('content',theme==='light'?'#ffffff':'#181818');localStorage.setItem('forge-web-theme',theme);},[theme]);
- const reloadPending=useCallback(async()=>{const p=await call('pending');setApprovals(p.requests||[]);},[call]);
+ const reloadPending=useCallback(async()=>{
+  const scope=approvalScope.current, revision=scope.revision, read=++scope.read;
+  const current=()=>approvalScope.current===scope&&scope.revision===revision&&scope.read===read;
+  try{
+   const p=await call('pending');
+   if(!current()||(p.connectionEpoch&&scope.epoch&&p.connectionEpoch!==scope.epoch)||p.cursor<scope.sequence)return;
+   if(p.approvalStatus)setBoot(prev=>prev?{...prev,approvalStatus:p.approvalStatus}:prev);
+   if(Array.isArray(p.requests)&&p.authoritative!==false&&(!p.approvalStatus||p.approvalStatus.state==='ready')){
+    setApprovals(p.requests);
+    setApprovalSyncError('');
+   }else{
+    if(Array.isArray(p.requests)&&p.requests.length)setApprovals(prev=>[...new Map([...prev,...p.requests].map(item=>[item.id,item])).values()]);
+    setApprovalSyncError(p.approvalStatus?.reason||'审批快照读取失败，请在桌面端核对');
+   }
+  }catch(e){
+   if(current())setApprovalSyncError(e.message||'审批快照读取失败，请在桌面端核对');
+  }
+ },[call]);
+ const resetApprovalScope=useCallback(epoch=>{
+  const previous=approvalScope.current;
+  if(epoch&&previous.epoch===epoch)return;
+  approvalScope.current={epoch,revision:0,read:0,sequence:0};
+  approvalSubmissions.current.clear();
+  setApprovals([]);setApprovalOutcomes({});
+ },[]);
  const reloadActiveTurn=useCallback(async threadId=>{
    const version=selectionVersion.current,revision=turnRevision.current;
    const turns=await call('thread/turns/list',{threadId,limit:1,itemsView:'summary',sortDirection:'desc'});
@@ -96,28 +123,56 @@ function App() {
  },[call,query,archived,project]);
  const loadThreadsRef=useRef(loadThreads);loadThreadsRef.current=loadThreads;
  const initialize=useCallback(async()=>{
+   const scope=approvalScope.current,revision=scope.revision;
    const allPages=async method=>{let cursor=null,data=[];do{const page=await call(method,{limit:100,...(cursor?{cursor}:{})});data.push(...(page.data||[]));cursor=page.nextCursor;}while(cursor);return {data};};
    const [b,m,p]=await Promise.all([call('bootstrap'),allPages('model/list'),allPages('project/list')]);
+   if(approvalScope.current!==scope||scope.revision!==revision)return;
+   if(b.connectionEpoch&&b.connectionEpoch!==scope.epoch)resetApprovalScope(b.connectionEpoch);
    setBoot(b);setModels(m.data||[]);setProjects(p.data||p.projects||[]);
    const defaultModel=b.defaults?.model||modelId(m.data?.find(x=>x.isDefault))||modelId(m.data?.[0])||'';
    setModel(prev=>prev||defaultModel);setEffort(prev=>selectedRef.current?prev:b.defaults?.effort||prev);setCwd(prev=>prev||b.defaults?.cwd||'');
    if(!selectedRef.current)setTier(b.defaults?.serviceTier||'default');
-   await Promise.all([loadThreadsRef.current(),reloadPending()]);
-   if(selectedRef.current)await Promise.all([reloadHistory(selectedRef.current.id),reloadActiveTurn(selectedRef.current.id)]);
- },[call,reloadHistory,reloadPending,reloadActiveTurn]);
+   void reloadPending();
+   const threadId=selectedRef.current?.id;
+   await Promise.all([loadThreadsRef.current(),...(threadId?[reloadHistory(threadId),reloadActiveTurn(threadId)]:[])]);
+ },[call,reloadHistory,reloadPending,reloadActiveTurn,resetApprovalScope]);
  const initializeRef=useRef(initialize);initializeRef.current=initialize;
  useEffect(()=>{
-  if(!auth)return;
-  const client=new ChatClient(state=>{if(state.authenticated===false)setAuth(false);if(state.online===false){predictionRef.current.reset();threadActivity.current.reset();}setConnection(prev=>({...prev,...state}));if('online'in state){const was=onlineRef.current;onlineRef.current=state.online;if(state.online&&!was)report(()=>initializeRef.current());}},message=>{
-   if(message.type==='reset'){++turnRevision.current;threadActivity.current.reset();predictionRef.current.reset();setPluginEpoch(v=>v+1);report(()=>initializeRef.current());return;}
+  if(!auth){resetApprovalScope(null);return;}
+  const client=new ChatClient(state=>{
+   if(state.authenticated===false)setAuth(false);
+   if(state.online===false){
+    ++approvalScope.current.revision;
+    setApprovalSyncError('正在等待桌面连接恢复');
+    predictionRef.current.reset();threadActivity.current.reset();
+   }
+   setConnection(prev=>({...prev,...state}));
+   if('online'in state){const was=onlineRef.current;onlineRef.current=state.online;if(state.online&&!was)report(()=>initializeRef.current());}
+  },message=>{
+   if(message.type==='reset'){
+    if(message.connectionEpoch)resetApprovalScope(message.connectionEpoch);
+    ++approvalScope.current.revision;
+    setApprovalSyncError('正在同步审批状态');
+    ++turnRevision.current;threadActivity.current.reset();predictionRef.current.reset();setPluginEpoch(v=>v+1);
+    report(()=>initializeRef.current());return;
+   }
    const event=message.event;if(!event)return;const p=event.params||{};
    if(event.method.startsWith('webPlugins/')){for(const listener of pluginListeners.current)listener(event);return;}
    if(event.method==='promptPrediction/update'){predictionRef.current.event(p);return;}
    if(event.method==='promptPrediction/status'){setBoot(prev=>({...prev,promptPrediction:p}));return;}
+   if(['approval/status','server/request','serverRequest/resolved'].includes(event.method)) {
+    approvalScope.current.sequence=Math.max(approvalScope.current.sequence,event.sequence||0);
+   }
+   if(event.method==='approval/status'){
+    setBoot(prev=>prev?{...prev,approvalStatus:p}:prev);
+    if(p.state==='ready')void reloadPending();
+    else setApprovalSyncError(p.reason||'审批状态待确认，请在桌面端核对');
+    return;
+   }
    if(threadActivity.current.observe(event))setThreads(prev=>threadActivity.current.apply(prev));
    if(/^(thread|turn|item)\//.test(event.method))for(const listener of threadListeners.current)listener(event);
    if(event.method==='server/request')setApprovals(prev=>[...prev.filter(x=>x.id!==p.id),p]);
-   if(event.method==='serverRequest/resolved')report(reloadPending);
+   if(event.method==='serverRequest/resolved')setApprovals(prev=>prev.filter(item=>item.id!==p.requestId));
    const id=p.threadId||p.thread?.id;
    if(event.method==='thread/tokenUsage/updated'){const value=updateThreadUsage(usageByThread.current,id,p.tokenUsage);if(id===selectedRef.current?.id)setUsage(value);}
    if(id===selectedRef.current?.id){
@@ -143,7 +198,8 @@ function App() {
    if(innerWidth<760)setSidebar(false);
    try{const resume=await loadThreadSession(call,thread);if(version!==selectionVersion.current)return;
     const detail=resume.thread||thread;selectedRef.current={...thread,...detail};setSelected(selectedRef.current);setCwd(resume.cwd||detail.cwd||thread.cwd||'');setModel(resume.model||model);setEffort(resume.reasoningEffort||effort);setTier(resume.serviceTier||'default');
-    await Promise.all([reloadActiveTurn(thread.id),reloadHistory(thread.id),reloadPending()]);
+    void reloadPending();
+    await Promise.all([reloadActiveTurn(thread.id),reloadHistory(thread.id)]);
    }catch(e){if(version===selectionVersion.current)setError(e.message);}finally{if(version===selectionVersion.current)setLoading(false);}
  };
  const newChat=()=>{suspendPrediction();saveDraft();restoreDraft('new');++selectionVersion.current;selectedRef.current=null;setSelected(null);setItems([]);setActiveTurn(null);setHistoryCursor(null);setUsage(null);setError('');setCwd(projectPath(project)||boot?.defaults?.cwd||'');if(innerWidth<760)setSidebar(false);inputRef.current?.focus();};
@@ -185,7 +241,30 @@ function App() {
   const a=document.createElement('a');a.href=url;a.download=result.name;a.click();setTimeout(()=>URL.revokeObjectURL(url),60000);
  };
  const readItem=async item=>{const r=await call('thread/items/read',{threadId:selectedRef.current.id,turnId:item.turnId,itemIds:[item.id]});const entry=r.data?.find(e=>e.item.id===item.id);if(!entry)throw Error('未找到这条历史内容');return {...entry.item,turnId:entry.turnId,outputDeferred:false};};
- const respond=async params=>{await call('respond',params);await reloadPending();};
+ const respond=async params=>{
+  const scope=approvalScope.current;
+  const pending=approvalSubmissions.current;
+  if(!onlineRef.current||approvalSyncError||pending.has(params.requestId))return;
+  pending.add(params.requestId);
+  const saveOutcome=state=>{
+   if(approvalScope.current===scope)setApprovalOutcomes(prev=>({...prev,[params.requestId]:{state,threadId:params.threadId}}));
+  };
+  saveOutcome('submitting');
+  try{
+   const res=await call('respond',params);
+   saveOutcome('accepted');
+   if(approvalScope.current===scope)void reloadPending();
+   return res;
+  }catch(e){
+   if(isApprovalUncertain(e))saveOutcome('uncertain');
+   else if(approvalScope.current===scope){
+    pending.delete(params.requestId);
+    setApprovalOutcomes(prev=>{const next={...prev};delete next[params.requestId];return next;});
+    if(e.code==='APPROVAL_SNAPSHOT_UNAVAILABLE'||e.code==='STALE_REQUEST')void reloadPending();
+   }
+   throw e;
+  }
+ };
  const changeTitle=async()=>{const name=prompt('聊天名称',titleOf(selected));if(name?.trim()){await call('thread/name/set',{threadId:selected.id,name:name.trim()});setSelected(prev=>({...prev,name:name.trim()}));await loadThreadsRef.current();}setPopover(null);};
  const toggleArchive=async()=>{await call(archived?'thread/unarchive':'thread/archive',{threadId:selected.id});newChat();await loadThreadsRef.current();};
  const fork=async()=>{const result=await call('thread/fork',{threadId:selected.id});await loadThreadsRef.current();await selectThread(result.thread);setPopover(null);};
@@ -200,6 +279,8 @@ function App() {
  const transferButton=<button className="transfer-button" title="传输文件" aria-label="传输文件" onClick={()=>setTransferOpen(true)}><Icon name="transfer" size={20}/></button>;
  const themeToggle=<button className="theme-toggle" aria-label={theme==='dark'?'切换到白天模式':'切换到黑夜模式'} title={theme==='dark'?'白天模式':'黑夜模式'} onClick={()=>setTheme(theme==='dark'?'light':'dark')}><Icon name={theme==='dark'?'sun':'moon'} size={19}/></button>;
  const relevantApprovals=approvals.filter(r=>pendingThread(r)===selected?.id);
+ const receipt=Object.entries(approvalOutcomes).reverse().find(([id,value])=>value.threadId===selected?.id&&value.state!=='submitting'&&!relevantApprovals.some(r=>r.id===id))?.[1];
+ const approvalDisabled=!connection.online||!!approvalSyncError||['degraded','unavailable'].includes(boot?.approvalStatus?.state);
  if(auth===null&&!locked)return <div className="loading-screen">正在连接…</div>;
  if(!auth||locked)return <Login notice={loginNotice} locked={locked} locking={locking} lockError={lockError} onLogin={()=>{sessionStorage.removeItem('forge-web-locked');setLocked(false);setLockError('');setLoginNotice('');setAuth(true);}}/>;
  return <div className={'app '+(sidebar&&!agentRoomOpen?'sidebar-open':'sidebar-closed')+(sidePanel?' right-open':'')+(agentRoomOpen?' agent-room-open':'')}>
@@ -220,10 +301,12 @@ function App() {
    <button onClick={()=>report(toggleArchive)}>{archived?'恢复聊天':'归档聊天'}</button>
   </div>}</div>}</div></header>
    {!connection.online&&<div className="offline-banner"><span className="connection-dot"/> {connection.connected?'请保持本机 Codex Forge 运行，并启用“网页聊天”插件。':'正在重新连接网页服务…'}</div>}
-   {connection.online&&<ApprovalAvailability bootstrap={boot}/>}
+   {connection.online&&<ApprovalAvailability bootstrap={boot} syncError={approvalSyncError}/>}
    {agentInfo(selected)?.parentId&&<div className="chat-parent-link">子代理 · <button onClick={()=>openThread(agentInfo(selected).parentId)}>↑ 返回主会话</button>{agentInfo(selected).role&&<span>{agentInfo(selected).role}</span>}</div>}
    <div className="conversation" ref={scrollRef} onScroll={e=>{const el=e.currentTarget;autoScroll.current=el.scrollHeight-el.scrollTop-el.clientHeight<120;}}>
-    {!selected?<div className="welcome"><div className="codex-logo">›_</div><h1>我们要构建什么？</h1></div>:<div className="transcript">{historyCursor&&<button className="load-history" onClick={()=>{autoScroll.current=false;report(()=>reloadHistory(selected.id,true,historyCursor));}}>加载更早的消息</button>}{loading&&<div className="history-loading">正在读取聊天…</div>}<Transcript key={selected.id} items={items.filter(item=>item.type!=='turnDiff'||!items.some(other=>other.type==='fileChange'&&other.turnId===item.turnId))} activeTurn={activeTurn} onRead={readItem} onFile={readFile} onOpenThread={openThread} onCompose={composeReply} sources={sources} models={models} threads={threads} threadId={selected.id}/>{activeTurn&&<div className="working"><span className="running-dot"/>正在处理<span className="working-pulse">…</span></div>}{relevantApprovals.map(r=><Approval key={r.id} request={r} onRespond={respond}/>)}<div ref={endRef}/></div>}
+    {!selected?<div className="welcome"><div className="codex-logo">›_</div><h1>我们要构建什么？</h1></div>:<div className="transcript">{historyCursor&&<button className="load-history" onClick={()=>{autoScroll.current=false;report(()=>reloadHistory(selected.id,true,historyCursor));}}>加载更早的消息</button>}{loading&&<div className="history-loading">正在读取聊天…</div>}<Transcript key={selected.id} items={items.filter(item=>item.type!=='turnDiff'||!items.some(other=>other.type==='fileChange'&&other.turnId===item.turnId))} activeTurn={activeTurn} onRead={readItem} onFile={readFile} onOpenThread={openThread} onCompose={composeReply} sources={sources} models={models} threads={threads} threadId={selected.id}/>{activeTurn&&<div className="working"><span className="running-dot"/>正在处理<span className="working-pulse">…</span></div>}
+    {relevantApprovals.map(r=><Approval key={r.id} request={r} onRespond={respond} disabled={approvalDisabled} outcome={r.outcome||approvalOutcomes[r.id]}/>)}
+    {receipt&&<ApprovalOutcome state={receipt.state}/>}<div ref={endRef}/></div>}
    </div>
    <div className="composer-area">{error&&<div className="error-banner" role="alert"><span>{error}</span><button aria-label="关闭错误" onClick={()=>setError('')}><Icon name="close" size={15}/></button></div>}<div className="composer-wrap"><div className="environment-row"><span><Icon name="computer" size={16}/>此计算机</span><button title={cwd} onClick={()=>setPopover(popover==='cwd'?null:'cwd')} data-popover><Icon name="folder" size={15}/><span>{shortPath(cwd)}</span></button>{popover==='cwd'&&<div className="popover cwd-popover" data-popover><label>本机工作目录<input value={cwd} disabled={!!selected} placeholder="D:\Code" onChange={e=>setCwd(e.target.value)}/></label><small>{selected?'当前聊天的工作目录':'新聊天将在这个目录中工作'}</small></div>}</div><div className="composer" onDragOver={e=>e.preventDefault()} onDrop={e=>{e.preventDefault();const files=[...e.dataTransfer.files];report(()=>onFiles(files));}}>{attachments.length>0&&<div className="attachments">{attachments.map((f,i)=><span key={i}><Icon name="paperclip" size={14}/>{f.name}<button aria-label={'移除 '+f.name} onClick={()=>setAttachments(prev=>prev.filter((_,j)=>j!==i))}><Icon name="close" size={12}/></button></span>)}</div>}
     <div className="composer-input"><textarea ref={inputRef} aria-label="消息" aria-describedby={prediction?.text?'prediction-suggestion':undefined} placeholder={prediction?.text?'':activeTurn?'追加指令…':'随心输入'} value={draft} rows={2} onChange={e=>{suspendPrediction();setDraft(e.target.value);}} onCompositionStart={()=>{suspendPrediction();setComposing(true);}} onCompositionEnd={()=>setComposing(false)} onKeyDown={e=>{

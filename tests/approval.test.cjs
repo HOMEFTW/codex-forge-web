@@ -56,3 +56,56 @@ test('command and file approvals require host support for session decisions',()=
  }
  assert.doesNotMatch(render(request),/始终允许|本次会话允许/);
 });
+
+test('ApprovalAvailability distinguishes degraded snapshot from unavailable channel without hiding chat', () => {
+ const notice = (bootstrap, syncError) => renderToStaticMarkup(React.createElement(moduleValue.exports.ApprovalAvailability, {bootstrap, syncError}));
+ const degraded = notice({approvalStatus: {state: 'degraded', reason: '快照读取超时'}});
+ assert.match(degraded, /审批状态待确认/);
+ assert.match(degraded, /快照读取超时/);
+ assert.match(degraded, /聊天与历史读取仍可正常使用/);
+ const syncErr = notice({approvalStatus: {state: 'ready', reason: null}}, '网络抖动');
+ assert.match(syncErr, /审批状态待确认/);
+ assert.match(syncErr, /网络抖动/);
+});
+
+test('Approval card disables duplicate submission on degraded, accepted, and uncertain outcomes', () => {
+ const request = {id: 'cmd-1', method: 'item/commandExecution/requestApproval', remoteApproval: {supported: true, reason: null}, params: {threadId: 't1', command: 'echo hi', availableDecisions: ['accept', 'decline']}};
+ const degradedHtml = renderToStaticMarkup(React.createElement(Approval, {request, disabled: true, onRespond() {}}));
+ assert.match(degradedHtml, /disabled=""/);
+ assert.match(degradedHtml, /当前审批操作已停用/);
+ const acceptedHtml = renderToStaticMarkup(React.createElement(Approval, {request, outcome: {state: 'accepted'}, onRespond() {}}));
+ assert.match(acceptedHtml, /disabled=""/);
+ assert.match(acceptedHtml, /提交已接收/);
+ const uncertainHtml = renderToStaticMarkup(React.createElement(Approval, {request, outcome: {state: 'uncertain'}, onRespond() {}}));
+ assert.match(uncertainHtml, /disabled=""/);
+ assert.match(uncertainHtml, /最终结果待确认/);
+ assert.match(uncertainHtml, /核对桌面端状态/);
+});
+
+test('ChatClient marks disconnect rejections as CONNECTION_LOST with uncertain: true', async () => {
+ const clientMod = {exports: {}};
+ const clientCode = buildSync({entryPoints: [require('node:path').resolve(__dirname, '../src/client.js')], bundle: true, platform: 'node', format: 'cjs', write: false}).outputFiles[0].text;
+ let socket;
+ class FakeWS {
+  static OPEN = 1;
+  constructor() { this.readyState = 1; socket = this; }
+  send() {}
+  close() {}
+ }
+ vm.runInNewContext(clientCode, {module: clientMod, exports: clientMod.exports, WebSocket: FakeWS, location: {protocol: 'http:', host: '127.0.0.1'}, crypto: require('node:crypto'), fetch: async () => ({json: async () => ({authenticated: true})}), setTimeout, clearTimeout});
+ const client = new clientMod.exports.ChatClient(() => {}, () => {});
+ client.connect();
+ const pending = client.call('respond', {requestId: 'r1', threadId: 't1', result: {decision: 'accept'}, userConfirmed: true});
+ socket.onclose();
+ await assert.rejects(pending, err => err.code === 'CONNECTION_LOST' && err.uncertain === true);
+ client.close();
+});
+
+test('ChatClient preserves explicit relay uncertainty and handles older relay errors',async()=>{
+ const {isApprovalUncertain}=await import('../src/client.js');
+ assert.equal(isApprovalUncertain({code:'DEVICE_OFFLINE',uncertain:false}),false);
+ for(const code of ['DEVICE_OFFLINE','DEVICE_RECONNECTED','TIMEOUT','APPROVAL_OUTCOME_UNKNOWN']) {
+  assert.equal(isApprovalUncertain({code}),true);
+ }
+ assert.equal(isApprovalUncertain({code:'PERMISSION_DENIED'}),false);
+});

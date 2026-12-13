@@ -12,6 +12,8 @@ test('built distribution contains exactly the current web, plugin and relay file
  };
  assert.deepEqual(fs.readdirSync(dist).sort(),Object.keys(expected));
  for(const [directory,files] of Object.entries(expected))assert.deepEqual(fs.readdirSync(path.join(dist,directory)).sort(),files,directory);
+ const {version}=require('../package.json');
+ assert(fs.readFileSync(path.join(dist,'web/index.html'),'utf8').includes(`<meta name="codex-forge-web-version" content="${version}">`));
 });
 test('built-in API7 package renders through real Forge CSP with inline panel script and starts disabled',async t=>{
  const root=fs.mkdtempSync(path.join(require('node:os').tmpdir(),'forge-web-manifest-'));t.after(()=>fs.rmSync(root,{recursive:true,force:true}));

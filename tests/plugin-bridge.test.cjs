@@ -1,4 +1,14 @@
 const {test}=require('node:test'),assert=require('node:assert/strict');
+test('only a native agent room can preview ordinary web links',async()=>{
+ const {roomLinkTarget}=await import('../src/plugin-bridge.js');
+ const view={nativeRoom:true,pluginId:'forge.agent-room'};
+ const message={type:'forge-room-link',href:'https://example.org/docs'};
+ assert.equal(roomLinkTarget(view,message),message.href);
+ assert.equal(roomLinkTarget({...view,nativeRoom:false},message),null);
+ assert.equal(roomLinkTarget({...view,pluginId:'other'},message),null);
+ for(const href of ['javascript:void(0)','file:///C:/docs','/relative','https://a@example.org','data:text/html,hi'])
+  assert.equal(roomLinkTarget(view,{...message,href}),null);
+});
 test('SDK panels.close replies then closes only the current panel without a native call',async()=>{
  const {handleLocalPanelRequest}=await import('../src/plugin-bridge.js');const events=[];
  const handlers={reply:result=>events.push(['reply',result]),close:()=>events.push(['close']),mode:value=>events.push(['mode',value])};

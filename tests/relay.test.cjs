@@ -70,14 +70,15 @@ test('device needs its own token; browser responses remain correlated across con
  assert.deepEqual(ar,{type:'reply',id:'a1',result:{method:'thread/list'}});assert.deepEqual(br,{type:'reply',id:'b1',result:{method:'model/list'}});
  device.send(JSON.stringify({type:'event',event:{sequence:1,method:'turn/completed',params:{threadId:'t'}}}));assert.equal((await nextA()).event.sequence,1);assert.equal((await nextB()).event.sequence,1);
 });
-test('disconnect reports uncertain delivery and disables sends instead of replaying mutations',async t=>{
+test('relay distinguishes an interrupted approval from a call rejected before forwarding',async t=>{
  const f=await setup(t);const device=await f.connect('/ws/device',{Authorization:'Bearer '+f.deviceToken});const cookie=(await f.login()).headers.get('set-cookie');
  const browser=await f.connect('/ws/browser',{Origin:f.origin,Cookie:cookie}),next=messages(browser);
- browser.send(JSON.stringify({type:'call',id:'send-once',method:'turn/start'}));
+ browser.send(JSON.stringify({type:'call',id:'send-once',method:'respond'}));
  await new Promise(resolve=>setTimeout(resolve,20));device.terminate();
  let reply;for(let i=0;i<3;i++){const value=await next();if(value.type==='reply'){reply=value;break;}}
  assert.equal(reply.error.code,'DEVICE_OFFLINE');
- browser.send(JSON.stringify({type:'call',id:'offline',method:'thread/list'}));let value;do{value=await next();}while(value.type!=='reply');assert.equal(value.error.code,'DEVICE_OFFLINE');
+ assert.equal(reply.error.uncertain,true);
+ browser.send(JSON.stringify({type:'call',id:'offline',method:'respond'}));let value;do{value=await next();}while(value.type!=='reply');assert.equal(value.error.code,'DEVICE_OFFLINE');assert.equal(value.error.uncertain,false);
 });
 
 test('prediction browser identity is assigned by relay, isolated across tabs, and released on disconnect',{timeout:5000},async t=>{

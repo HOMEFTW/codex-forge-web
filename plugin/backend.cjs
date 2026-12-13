@@ -5,12 +5,43 @@ const { WebSocket } = require('ws');
 const {readAttachment}=require('./attachments.cjs');
 const {createTransfers,capability}=require('./transfers.cjs');
 const CALLS = new Set(['model/list','project/list','thread/list','thread/read','thread/turns/list','thread/items/list','thread/items/read','thread/start','thread/resume','thread/fork','thread/name/set','thread/archive','thread/unarchive','turn/start','turn/steer','turn/interrupt']);
-const errorValue = error => ({ code: String(error.code || 'REQUEST_FAILED'), message: String(error.message || error).slice(0, 1500) });
+const errorValue = error => ({ code: String(error?.code || 'REQUEST_FAILED'), message: String(error?.message || error).slice(0, 1500) });
+const definiteApprovalError = new Set(['INVALID_ARGUMENT','PERMISSION_DENIED','STALE_REQUEST','APPROVAL_SNAPSHOT_UNAVAILABLE','METHOD_NOT_FOUND','CAPABILITY_UNAVAILABLE']);
+const unknownApproval = () => ({error:{code:'APPROVAL_OUTCOME_UNKNOWN',message:'审批结果待确认，请在桌面端核对',uncertain:true}});
 function createConnector(forge, options = {}) {
   const connectionFile = options.connectionFile || path.join(os.homedir(), '.codex', 'forge-web', 'connection.json');
   const transfers=createTransfers(path.join(path.dirname(connectionFile),'transfers'));
   let config, socket, retry, stopped = false, connecting = false, cursor = 0, epoch = null, failure = null, controller;
   const completed = new Map(), predictionViews = new Set(), pluginClients = new Set(); let attempts = 0;
+  let approvalAttempts = new Map();
+  function setEpoch(next) {
+    if (epoch !== next) {
+      completed.clear();
+      approvalAttempts = new Map();
+    }
+    epoch = next;
+  }
+  function respond(params, signature) {
+    const id = params?.requestId;
+    if (typeof id !== 'string' || !id || id.length > 200) {
+      return Promise.resolve({error:{code:'INVALID_ARGUMENT',message:'审批请求 ID 无效'}});
+    }
+    const attemptsById = approvalAttempts;
+    const previous = attemptsById.get(id);
+    if (previous) return previous.signature === signature ? previous.promise : Promise.resolve(unknownApproval());
+    const promise = dispatch('respond', params).then(
+      result => attemptsById === approvalAttempts && result?.accepted === true ? {result} : unknownApproval(),
+      cause => {
+        if (attemptsById !== approvalAttempts) return unknownApproval();
+        const error = errorValue(cause);
+        if (definiteApprovalError.has(error.code)) attemptsById.delete(id);
+        else error.uncertain = true;
+        return {error};
+      }
+    );
+    attemptsById.set(id, {signature, promise});
+    return promise;
+  }
   const status = () => ({ connected: socket?.readyState === WebSocket.OPEN, configured: !!config?.url, url: config?.url || '', error: failure, apiVersion: 7 });
   const send = value => { if (socket?.readyState === WebSocket.OPEN) { if (socket.bufferedAmount > 8 * 1024 * 1024) socket.close(1013); else socket.send(JSON.stringify(value)); } };
   const validate = value => {
@@ -75,8 +106,8 @@ function createConnector(forge, options = {}) {
       while (!signal.aborted) {
         const page = await forge.request('remoteChat.events', { after: cursor, connectionEpoch: epoch, waitMs: 20000 }, { signal });
         if (signal.aborted) break;
-        cursor = page.cursor; epoch = page.connectionEpoch;
-        if (page.reset) send({ type: 'reset' });
+        cursor = page.cursor; setEpoch(page.connectionEpoch);
+        if (page.reset) send({ type: 'reset', connectionEpoch:epoch });
         for (const event of page.events) {
           if(['promptPrediction/update','webPlugins/event','webPlugins/invalidated'].includes(event.method)) {
             if(predictionViews.has(event.params?.clientId)||pluginClients.has(event.params?.clientId))send({type:'event',event,clientId:event.params.clientId});
@@ -96,7 +127,7 @@ function createConnector(forge, options = {}) {
     try {
       const boot = await forge.request('remoteChat.bootstrap', {});
       if (!boot.connected) throw Error('本机 Codex 连接尚未就绪');
-      cursor = boot.cursor; epoch = boot.connectionEpoch;
+      cursor = boot.cursor; setEpoch(boot.connectionEpoch);
       const url = config.url.replace(/^http/, 'ws') + '/ws/device';
       const ws = new WebSocket(url, { headers: { Authorization: `Bearer ${config.token}` }, maxPayload: 2 * 1024 * 1024, handshakeTimeout: 15000 });
       socket = ws;
@@ -107,11 +138,22 @@ function createConnector(forge, options = {}) {
         if (message.type !== 'call') return;
         const { id, requestId, method, params, clientId } = message;
         const signature = crypto.createHash('sha256').update(JSON.stringify({ method, params, clientId })).digest('hex');
+        // Transport IDs de-duplicate messages. Approval IDs also guard across
+        // browser reconnects and transport cache eviction.
         const previous = completed.get(requestId);
         if (previous && previous.signature !== signature) return send({ type:'reply', id, error:{code:'REQUEST_ID_CONFLICT',message:'重复请求内容不一致'} });
-        const promise = previous?.promise || dispatch(method, params, clientId).then(result => ({result}), error => ({error:errorValue(error)}));
+        const promise = previous?.promise || (method === 'respond'
+          ? respond(params, signature)
+          : dispatch(method, params, clientId).then(result => ({result}), error => ({error:errorValue(error)})));
         if (!previous) { completed.set(requestId, { signature, promise }); if (completed.size > 256) completed.delete(completed.keys().next().value); }
-        promise.then(value => { if (socket === ws) send({ type: 'reply', id, ...value }); });
+        const approvalEpoch = epoch;
+        promise.then(value => {
+          if (socket !== ws) return;
+          if (approvalEpoch !== epoch) {
+            value = method === 'respond' ? unknownApproval() : {error:{code:'STALE_CONNECTION', message:'宿主连接已变化，请重新同步'}};
+          }
+          send({type:'reply',id,...value});
+        });
       });
       ws.on('error', error => { failure = error.code === 'UNABLE_TO_VERIFY_LEAF_SIGNATURE' ? 'HTTPS 证书验证失败' : error.message; });
       ws.on('close', () => { if (socket !== ws) return; connecting = false; controller?.abort(); socket = null; void closePredictions(); void closePluginClients(); schedule(); });

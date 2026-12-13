@@ -118,7 +118,7 @@ function createRelay(config) {
       wss.handleUpgrade(req, socket, head, ws => {
         // Replacing an authenticated connection also invalidates its pending calls.
         if (device) device.close(1012, '设备重新连接');
-        for (const [id, entry] of pending) { clearTimeout(entry.timer); send(entry.ws, { type: 'reply', id: entry.clientId, error: { code: 'DEVICE_RECONNECTED', message: '本机已重新连接，请核对聊天状态后操作' } }); pending.delete(id); }
+        for (const [id, entry] of pending) { clearTimeout(entry.timer); send(entry.ws, { type: 'reply', id: entry.clientId, error: { code: 'DEVICE_RECONNECTED', message: '本机已重新连接，请核对聊天状态后操作', uncertain:entry.approval } }); pending.delete(id); }
         device = ws; ws.alive = true; ws.on('pong', () => { ws.alive = true; });
         ws.on('message', bytes => {
           if (device !== ws) return;
@@ -133,7 +133,7 @@ function createRelay(config) {
         });
         ws.on('close', () => {
           if (device !== ws) return; device = null;
-          for (const [id, entry] of pending) { clearTimeout(entry.timer); send(entry.ws, { type: 'reply', id: entry.clientId, error: { code: 'DEVICE_OFFLINE', message: '本机连接已断开；消息可能已送达，请重连后查看记录' } }); pending.delete(id); }
+          for (const [id, entry] of pending) { clearTimeout(entry.timer); send(entry.ws, { type: 'reply', id: entry.clientId, error: { code: 'DEVICE_OFFLINE', message: '本机连接已断开；消息可能已送达，请重连后查看记录', uncertain:entry.approval } }); pending.delete(id); }
           publishStatus();
         });
         ws.on('error', () => {}); send(ws, { type: 'ready' }); publishStatus();
@@ -150,11 +150,12 @@ function createRelay(config) {
           let msg; try { msg = JSON.parse(bytes.toString()); } catch { ws.close(1007); return; }
           if (!sessions.has(ws.session) || session.expires < Date.now()) return ws.close(1008, '请重新登录');
           if (msg.type !== 'call' || typeof msg.id !== 'string' || msg.id.length > 100 || typeof msg.method !== 'string') return ws.close(1008, '无效请求');
-          if (!device || device.readyState !== WebSocket.OPEN) return send(ws, { type: 'reply', id: msg.id, error: { code: 'DEVICE_OFFLINE', message: '本机 Codex 未连接' } });
+          if (!device || device.readyState !== WebSocket.OPEN) return send(ws, { type: 'reply', id: msg.id, error: { code: 'DEVICE_OFFLINE', message: '本机 Codex 未连接', uncertain:false } });
           if (pending.size >= 128) return send(ws, { type: 'reply', id: msg.id, error: { code: 'BUSY', message: '请求过多' } });
           const id = crypto.randomUUID();
-          const timer = setTimeout(() => { pending.delete(id); send(ws, { type: 'reply', id: msg.id, error: { code: 'TIMEOUT', message: '请求超时，请核对聊天记录后重试' } }); }, msg.method==='prediction'&&msg.params?.action==='ready'?140000:90000);
-          pending.set(id, { ws, clientId: msg.id, timer });
+          const approval = msg.method === 'respond';
+          const timer = setTimeout(() => { pending.delete(id); send(ws, { type: 'reply', id: msg.id, error: { code: 'TIMEOUT', message: approval ? '审批结果待确认，请在桌面端核对' : '请求超时，请核对聊天记录后重试', uncertain:approval } }); }, msg.method==='prediction'&&msg.params?.action==='ready'?140000:90000);
+          pending.set(id, { ws, clientId: msg.id, timer, approval });
           send(device, { type: 'call', id, method: msg.method, params: msg.params || {}, clientId:client, requestId:client+':'+msg.id });
         });
         ws.on('close', () => { browsers.delete(client); send(device,{type:'browser/closed',clientId:client}); for (const [id, entry] of pending) if (entry.ws === ws) { clearTimeout(entry.timer); pending.delete(id); } });

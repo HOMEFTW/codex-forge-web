@@ -1,3 +1,11 @@
+export function roomLinkTarget(view, data) {
+ if (!view?.nativeRoom || view.pluginId !== 'forge.agent-room' || data?.type !== 'forge-room-link' || typeof data.href !== 'string') return null;
+ try {
+  const url = new URL(data.href);
+  return ['https:', 'http:'].includes(url.protocol) && !url.username && !url.password ? url.href : null;
+ } catch { return null; }
+}
+
 export function handleLocalPanelRequest(view,request,{reply,close,mode}){
  if(view.nativeRoom&&request.method==='capabilities.get'){
   reply(localPanelCapabilities({...view.context,web:{backendMethods:view.methods}},view));return true;

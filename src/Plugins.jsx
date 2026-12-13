@@ -1,6 +1,6 @@
 import React,{useEffect,useRef,useState} from 'react';
 import {readPluginDocument} from './plugin-resource.js';
-import {allowsPanelEvent,handleLocalPanelRequest,localPanelCapabilities,panelCall,panelThemeEvent,roomApprovalTarget} from './plugin-bridge.js';
+import {allowsPanelEvent,handleLocalPanelRequest,localPanelCapabilities,panelCall,panelThemeEvent,roomApprovalTarget,roomLinkTarget} from './plugin-bridge.js';
 import RoomApproval from './RoomApproval.jsx';
 import './plugins.css';
 
@@ -12,6 +12,7 @@ function AgentRoomHeader({onClose,tools}){
 function PluginPanel({plugin,panel,threadId,call,subscribe,theme,onClose,onMode,mode,expanded,onExpand,nativeRoom=false,onRetry,tools}){
  const frame=useRef(),session=useRef(),[html,setHtml]=useState(null),[ready,setReady]=useState(false),[loaded,setLoaded]=useState(false),[error,setError]=useState(''),[limitations,setLimitations]=useState([]);
  const [approval,setApproval]=useState(null);
+ const [link,setLink]=useState(null);
  const expandLabel=expanded?'恢复抽屉':'展开全屏';
  useEffect(()=>{
   const controller=new AbortController(),iframe=frame.current;let opened;
@@ -36,6 +37,8 @@ function PluginPanel({plugin,panel,threadId,call,subscribe,theme,onClose,onMode,
     post({forgePluginEvent:{name:'context.changed',value:view.context}});
     setLoaded(true);return;
    }
+   const href=roomLinkTarget(view,data);
+   if(href){setLink(href);return;}
    const target=roomApprovalTarget(view,data);
    if(target){setApproval(current=>current||target);return;}
    const request=view.bridge==='fastCanvas'?data?.fastCanvasRequest:data?.forgePluginRequest;
@@ -69,6 +72,11 @@ function PluginPanel({plugin,panel,threadId,call,subscribe,theme,onClose,onMode,
    {!html&&<p className="plugin-loading" role="status">{nativeRoom?'正在连接聊天室…':'正在读取本机插件…'}</p>}
    <iframe ref={frame} title={nativeRoom?agentRoomPlugin.name:plugin.name+' · '+panel.title} src="/plugin-frame.html" sandbox="allow-scripts allow-forms allow-modals" referrerPolicy="no-referrer" style={{visibility:html?'visible':'hidden'}}/>
   </>}
+  {link&&!error&&<div className="room-link-preview" role="region" aria-label="外部链接">
+   <span dir="ltr">{link}</span>
+   <a href={link} target="_blank" rel="noopener noreferrer" onClick={()=>setLink(null)}>打开链接</a>
+   <button type="button" onClick={()=>setLink(null)}>取消</button>
+  </div>}
   {approval&&<RoomApproval target={approval} call={call} onClose={()=>setApproval(null)}/>}
  </section>;
 }

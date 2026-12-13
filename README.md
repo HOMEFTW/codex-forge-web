@@ -2,7 +2,9 @@
 
 通过自己的 HTTPS 网页访问本机 Codex：查看历史、继续聊天、选择模型与思考强度、切换 Fast、查看工具执行并处理支持的审批。模型调用和文件操作仍由桌面客户端完成。
 
-本项目配套 **Codex Forge 0.10.0 / API 8**。[下载桌面版](https://github.com/HOMEFTW/codex-forge/releases/tag/v0.10.0) · [下载网页部署 ZIP](https://github.com/HOMEFTW/codex-forge-web/releases/download/v0.10.0/Codex-Forge-Web-0.10.0.zip)。网页聊天已内置在 Forge 中，首次安装默认停用；在插件管理中审阅权限后启用。
+**Codex Forge Web 0.10.1** 配套 **Codex Forge 0.10.7 / API 8**。[下载桌面版](https://github.com/HOMEFTW/codex-forge/releases/tag/v0.10.7) · [下载网页部署 ZIP](https://github.com/HOMEFTW/codex-forge-web/releases/download/v0.10.1/Codex-Forge-Web-0.10.1.zip)。首次安装后，请在桌面插件管理中审阅并启用网页聊天。
+
+部署网页和中转时保留桌面版内置连接器。网页源码中的连接器另有重复审批回执复用逻辑，供宿主后续集成，桌面版 0.10.7 尚未包含这项改动。
 
 ```text
 手机 / 电脑浏览器 ── HTTPS / WSS ── 自己的云服务器
@@ -210,7 +212,7 @@ nginx 转发 HTTPS 和 WebSocket 到 `127.0.0.1:8787`；模板已包含 Upgrade�
 
 ### 7. 连接本机 Forge
 
-1. 从 [Forge Releases](https://github.com/HOMEFTW/codex-forge/releases) 安装配套的 Forge 0.10.0 / API 8 客户端。使用旧版时先保存任务，再按发行说明升级。
+1. 从 [Forge Releases](https://github.com/HOMEFTW/codex-forge/releases) 安装配套的 Forge 0.10.7 / API 8 客户端。使用旧版时先保存任务，再按发行说明升级。
 2. 在“插件管理”中找到“网页聊天”，审阅 `backend.node`、`remote.control` 等声明权限并启用。
 3. 打开“网页聊天”面板，填写：
    - 网页地址：`https://chat.example.com`，与服务器 `origin` 完全一致。

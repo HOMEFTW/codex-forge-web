@@ -3,13 +3,16 @@ import path from 'node:path';
 import {build} from 'esbuild';
 const root=fs.realpathSync(path.resolve(import.meta.dirname,'..'));
 const out=path.join(root,'dist');
+const {version}=JSON.parse(fs.readFileSync(path.join(root,'package.json'),'utf8'));
 if(fs.lstatSync(out,{throwIfNoEntry:false})){
  if(fs.realpathSync(out)!==out)throw Error('Build output must be the local dist directory: '+out);
  fs.rmSync(out,{recursive:true,force:true});
 }
 for(const dir of ['web','plugin','relay'])fs.mkdirSync(path.join(out,dir),{recursive:true});
 const webBuild=await build({entryPoints:[path.join(root,'src/App.jsx')],bundle:true,minify:true,outfile:path.join(out,'web/app.js'),format:'iife',target:['es2022'],define:{'process.env.NODE_ENV':'"production"'},legalComments:'none',metafile:true});
-for(const name of ['index.html','favicon.svg'])fs.copyFileSync(path.join(root,'src',name),path.join(out,'web',name));
+const index=fs.readFileSync(path.join(root,'src/index.html'),'utf8');
+fs.writeFileSync(path.join(out,'web/index.html'),index.replace('</head>',`<meta name="codex-forge-web-version" content="${version}"></head>`));
+fs.copyFileSync(path.join(root,'src/favicon.svg'),path.join(out,'web/favicon.svg'));
 for(const name of ['render.html','render.css','plugin-frame.html'])fs.copyFileSync(path.join(root,'src',name),path.join(out,'web',name));
 await build({entryPoints:[path.join(root,'src/plugin-frame.js')],bundle:true,minify:true,outfile:path.join(out,'web/plugin-frame.js'),format:'iife',target:['es2022'],legalComments:'none'});
 await build({entryPoints:[path.join(root,'src/render-frame.js')],bundle:true,minify:true,outfile:path.join(out,'web/render.js'),format:'iife',target:['es2022'],legalComments:'none'});

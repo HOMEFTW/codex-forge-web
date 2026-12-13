@@ -47,7 +47,10 @@ test('browser protocol carries native utility Computer Use approvals through rel
  await assert.rejects(call('respond',{...answer,result:{...answer.result,_meta:{persist:'always'}}}),/持久确认/);
  assert.deepEqual(await call('respond',answer),{accepted:true});assert.equal(native.replies.length,1);assert.equal(native.replies[0].id,71);
  assert.equal(native.replies[0].result._meta.persist,'session');
- await assert.rejects(call('respond',answer),/过期|处理/);assert.equal(native.replies.length,1);
+ assert.deepEqual(await call('respond',answer),{accepted:true});
+ assert.equal(native.replies.length,1);
+ await assert.rejects(call('respond',{...answer,result:{action:'decline',content:null}}),/待确认/);
+ assert.equal(native.replies.length,1);
  await wait(()=>events.some(event=>event.method==='serverRequest/resolved'&&event.params.requestId===request.id));
  native.humanRequest({id:72,method:'item/permissions/requestApproval',params:{threadId:'background-thread',turnId:'T',itemId:'tool',cwd:root,startedAtMs:1,permissions:{network:{enabled:true}}}});
  await wait(()=>service.pending.size===1);
