@@ -19,6 +19,7 @@ const project={id:'project-a',roots:[{path:'D:\\Code'},{path:'D:\\Second'}]};
 test('project list includes directory history and explicit members without mixing other projects',async()=>{
  const {loadThreadPage}=await import('../src/thread-list.js');
  const f=nativeList([
+  {id:'removed',projectDetached:true,projectId:null,cwd:'D:\\Code',updatedAt:7},
   {id:'legacy',cwd:'D:\\Code',updatedAt:5},
   {id:'explicit',projectId:'project-a',cwd:'D:\\Worktree',updatedAt:4},
   {id:'second-root',cwd:'D:\\Second',updatedAt:3},
@@ -29,6 +30,7 @@ test('project list includes directory history and explicit members without mixin
  const result=await loadThreadPage(f.call,{project});
  assert.deepEqual(result.data.map(t=>t.id),['legacy','explicit','second-root']);
  assert.equal(result.nextCursor,null);
+ assert((await loadThreadPage(f.call,{})).data.some(t=>t.id==='removed'));
 });
 
 test('combined project pagination keeps every chat in update order across both result streams',async()=>{
@@ -75,4 +77,16 @@ test('descendants merge archived and current agent pages without project filters
  assert.deepEqual(result.data.map(t=>t.id),['live-child','old-child']);assert.equal(result.nextCursor,null);
  assert.equal(calls.length,2);assert(calls.some(p=>p.archived));assert(calls.some(p=>!p.archived));
  for(const p of calls){assert.equal(p.ancestorThreadId,'A');assert.deepEqual(p.sourceKinds,['subAgentThreadSpawn']);assert(!('projectId'in p));}
+});
+
+test('removals stay out of directory matches even across empty pages while explicit membership wins',async()=>{
+ const {loadThreadPage}=await import('../src/thread-list.js');
+ const f=nativeList([
+  ...Array.from({length:52},(_,i)=>({id:'removed-'+i,cwd:'D:\\Code',projectDetached:true,updatedAt:200-i})),
+  {id:'kept',cwd:'D:\\Code',updatedAt:20},
+  {id:'reassigned',cwd:'D:\\Code',projectId:project.id,projectDetached:true,updatedAt:10}
+ ]);
+ const page=await loadThreadPage(f.call,{project});
+ assert.deepEqual(page.data.map(t=>t.id),['kept','reassigned']);
+ assert.equal(page.nextCursor,null);
 });

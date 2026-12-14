@@ -4,13 +4,24 @@ const { AsyncResource } = require('node:async_hooks');
 const { WebSocket } = require('ws');
 const {readAttachment}=require('./attachments.cjs');
 const {createTransfers,capability}=require('./transfers.cjs');
-const CALLS = new Set(['model/list','project/list','thread/list','thread/read','thread/turns/list','thread/items/list','thread/items/read','thread/start','thread/resume','thread/fork','thread/name/set','thread/archive','thread/unarchive','turn/start','turn/steer','turn/interrupt']);
+const CALLS = new Set(['model/list','project/list','project/create','project/delete','thread/metadata/update','thread/list','thread/read','thread/turns/list','thread/items/list','thread/items/read','thread/start','thread/resume','thread/fork','thread/name/set','thread/archive','thread/unarchive','turn/start','turn/steer','turn/interrupt']);
 const errorValue = error => ({ code: String(error?.code || 'REQUEST_FAILED'), message: String(error?.message || error).slice(0, 1500) });
 const definiteApprovalError = new Set(['INVALID_ARGUMENT','PERMISSION_DENIED','STALE_REQUEST','APPROVAL_SNAPSHOT_UNAVAILABLE','METHOD_NOT_FOUND','CAPABILITY_UNAVAILABLE']);
 const unknownApproval = () => ({error:{code:'APPROVAL_OUTCOME_UNKNOWN',message:'审批结果待确认，请在桌面端核对',uncertain:true}});
 function createConnector(forge, options = {}) {
   const connectionFile = options.connectionFile || path.join(os.homedir(), '.codex', 'forge-web', 'connection.json');
   const transfers=createTransfers(path.join(path.dirname(connectionFile),'transfers'));
+  // Unassigned legacy threads are grouped by cwd. Remember explicit removals
+  // on the paired device so every browser sees the same project list.
+  const detachedFile = path.join(path.dirname(connectionFile),'project-detached.json');
+  let detached;
+  function removals() {
+    if (!detached) detached = new Set(fs.existsSync(detachedFile) ? JSON.parse(fs.readFileSync(detachedFile,'utf8')) : []);
+    return detached;
+  }
+  function membership(thread) {
+    return thread && !thread.projectId && removals().has(thread.id) ? {...thread,projectDetached:true} : thread;
+  }
   let config, socket, retry, stopped = false, connecting = false, cursor = 0, epoch = null, failure = null, controller;
   const completed = new Map(), predictionViews = new Set(), pluginClients = new Set(); let attempts = 0;
   let approvalAttempts = new Map();
@@ -99,7 +110,21 @@ function createConnector(forge, options = {}) {
         return {type:'localImage',path:file};
       })};
     }
-    return forge.request('remoteChat.request', { method, params });
+    const result = await forge.request('remoteChat.request', { method, params });
+    if (method === 'thread/metadata/update') {
+      const {threadId,projectId} = params;
+      if (result?.thread?.id !== threadId || (result.thread.projectId ?? '') !== projectId) throw Error('项目归属未确认，请刷新聊天列表');
+      const ids = new Set(removals());
+      if (projectId) ids.delete(threadId);
+      else ids.add(threadId);
+      const temp = detachedFile+'.'+crypto.randomUUID()+'.tmp';
+      fs.writeFileSync(temp,JSON.stringify([...ids]),{mode:0o600,flag:'wx'});
+      fs.renameSync(temp,detachedFile);
+      detached = ids;
+    }
+    if (method === 'thread/list') return {...result,data:result.data.map(membership)};
+    if (['thread/resume','thread/read','thread/metadata/update'].includes(method) && result.thread) return {...result,thread:membership(result.thread)};
+    return result;
   }
   async function events(signal) {
     try {

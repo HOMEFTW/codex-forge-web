@@ -1,0 +1,24 @@
+.project-tools,.project-entry{display:flex;align-items:center}
+.section-label .project-tools button{width:26px;height:24px;color:var(--muted)}
+.project-entry{border-radius:8px}
+.project-entry.selected{background:var(--selected)}
+.project-entry .project-row{flex:1;min-width:0}
+.project-row svg{flex:none}
+.remove-project{color:var(--muted);flex:none}
+@media(hover:hover){.project-entry:not(:hover):not(:focus-within) .remove-project{opacity:0}}
+.project-dialog{background:var(--bg);color:var(--text);border:1px solid var(--line);border-radius:18px;padding:22px;width:min(410px,calc(100vw - 32px));max-height:calc(100dvh - 40px);box-shadow:var(--shadow);overflow-wrap:anywhere}
+.project-dialog::backdrop{background:#0007;backdrop-filter:blur(3px)}
+.project-dialog h2{font-size:17px;margin:0 0 15px}
+.project-dialog p:not(.error-text),.project-dialog small{color:var(--muted);font-size:13px;line-height:1.6}
+.project-dialog label,.project-dialog small{display:block}
+.project-dialog label{font-size:13px;margin-top:16px}
+.project-dialog input{width:100%;padding:11px 12px;border-radius:9px;margin-top:7px;background:var(--surface);color:inherit;border:1px solid var(--line)}
+.project-dialog footer{display:flex;justify-content:flex-end;gap:8px;margin-top:22px}
+.project-dialog footer button{padding:9px 14px}
+.project-dialog .project-danger{color:var(--error);background:color-mix(in srgb,var(--error) 10%,transparent)}
+.project-options{max-height:45dvh;overflow:auto}
+.project-options button{width:100%;text-align:left;justify-content:space-between;padding:11px 9px}
+.project-options button:disabled{opacity:.8;background:var(--selected)}
+.project-options small{font-size:12px}
+.project-options em{color:var(--muted);flex:none;font-size:12px;font-style:normal}
+@media(max-width:760px){.project-dialog input{font-size:16px}.section-label .project-tools button,.remove-project{width:34px;height:34px}}

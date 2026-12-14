@@ -39,7 +39,7 @@ function PermissionDetails({permissions={}}) {
  </div>;
 }
 export function ApprovalOutcome({state}) {
- if(state==='accepted')return <p role="status">提交已接收（宿主连接已受理）。最终结果以桌面端为准。</p>;
+ if(state==='accepted')return <p role="status">已提交，正在同步审批状态…</p>;
  if(state==='uncertain')return <p className="error-text" role="alert">最终结果待确认，已停用重复提交。请核对桌面端状态。</p>;
  return null;
 }

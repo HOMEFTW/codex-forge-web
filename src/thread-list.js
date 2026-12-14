@@ -11,7 +11,7 @@ export async function loadThreadPage(call,{project=null,query='',archived=false,
  const fill=async stream=>{
   while(!stream.data.length&&!stream.done) {
    const page=await call('thread/list',{...params,...stream.filter,...(stream.cursor?{cursor:stream.cursor}:{})});
-   stream.data=page.data||[];stream.cursor=page.nextCursor||null;stream.done=!stream.cursor;
+   stream.data=(page.data||[]).filter(t=>!project||t.projectId||!t.projectDetached);stream.cursor=page.nextCursor||null;stream.done=!stream.cursor;
   }
  };
  const compare=(a,b)=>(b.updatedAt??0)-(a.updatedAt??0)||b.id.localeCompare(a.id);

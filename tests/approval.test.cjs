@@ -75,7 +75,8 @@ test('Approval card disables duplicate submission on degraded, accepted, and unc
  assert.match(degradedHtml, /当前审批操作已停用/);
  const acceptedHtml = renderToStaticMarkup(React.createElement(Approval, {request, outcome: {state: 'accepted'}, onRespond() {}}));
  assert.match(acceptedHtml, /disabled=""/);
- assert.match(acceptedHtml, /提交已接收/);
+ assert.match(acceptedHtml, /已提交，正在同步审批状态/);
+ assert.doesNotMatch(acceptedHtml, /最终结果以桌面端为准/);
  const uncertainHtml = renderToStaticMarkup(React.createElement(Approval, {request, outcome: {state: 'uncertain'}, onRespond() {}}));
  assert.match(uncertainHtml, /disabled=""/);
  assert.match(uncertainHtml, /最终结果待确认/);

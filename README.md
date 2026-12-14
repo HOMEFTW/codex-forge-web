@@ -2,9 +2,9 @@
 
 通过自己的 HTTPS 网页访问本机 Codex：查看历史、继续聊天、选择模型与思考强度、切换 Fast、查看工具执行并处理支持的审批。模型调用和文件操作仍由桌面客户端完成。
 
-**Codex Forge Web 0.10.1** 配套 **Codex Forge 0.10.7 / API 8**。[下载桌面版](https://github.com/HOMEFTW/codex-forge/releases/tag/v0.10.7) · [下载网页部署 ZIP](https://github.com/HOMEFTW/codex-forge-web/releases/download/v0.10.1/Codex-Forge-Web-0.10.1.zip)。首次安装后，请在桌面插件管理中审阅并启用网页聊天。
+**Codex Forge Web 0.10.8** 配套 **Codex Forge 0.10.8 / API 8**。[下载桌面版](https://github.com/HOMEFTW/codex-forge/releases/tag/v0.10.8) · [下载网页部署 ZIP](https://github.com/HOMEFTW/codex-forge-web/releases/download/v0.10.8/Codex-Forge-Web-0.10.8.zip)。首次安装后，请在桌面插件管理中审阅并启用网页聊天。
 
-部署网页和中转时保留桌面版内置连接器。网页源码中的连接器另有重复审批回执复用逻辑，供宿主后续集成，桌面版 0.10.7 尚未包含这项改动。
+桌面版 0.10.8 已内置配套连接器。网页和中转升级后，使用该版本的桌面端即可管理项目。
 
 ```text
 手机 / 电脑浏览器 ── HTTPS / WSS ── 自己的云服务器
@@ -17,6 +17,9 @@
 ## 功能
 
 - 历史与归档、搜索、项目筛选、新聊天、重命名、复制会话深度链接、分支、流式回复、追加与停止。
+- 配套桌面端和内置连接器支持项目管理时，在侧栏「项目」旁点 ＋，输入运行 Forge 的电脑上已有的文件夹路径。点项目旁的 × 并确认可从项目列表移除，保留磁盘文件和聊天记录。
+- 打开聊天菜单中的「管理聊天项目」，可加入、移动或移出项目，工作目录保持不变。网页按目录收纳旧会话，连接器在配对目录的 `project-detached.json` 记录手动移出的聊天 ID，避免刷新后自动归回。
+- 提交审批后，网页在待处理卡片内显示同步状态，收到完成通知或最新的完整待处理列表后收起卡片。连接中断时请核对待确认的审批。
 - 模型、思考强度、Fast/Ultrafast 按桌面可用能力显示；默认与计划模式。
 - 命令/工具/思考卡片、文件差异、计划、搜索结果、图片、审批问答、HTML/Mermaid 及原生可视化预览。审批持久授权和会话标题由配套客户端的原生能力决定。
 - 白天/黑夜主题、手机布局、每个聊天独立草稿、网页登录口令修改与页面锁定。
@@ -212,7 +215,7 @@ nginx 转发 HTTPS 和 WebSocket 到 `127.0.0.1:8787`；模板已包含 Upgrade�
 
 ### 7. 连接本机 Forge
 
-1. 从 [Forge Releases](https://github.com/HOMEFTW/codex-forge/releases) 安装配套的 Forge 0.10.7 / API 8 客户端。使用旧版时先保存任务，再按发行说明升级。
+1. 从 [Forge Releases](https://github.com/HOMEFTW/codex-forge/releases) 安装配套的 Forge 0.10.8 / API 8 客户端。使用旧版时先保存任务，再按发行说明升级。
 2. 在“插件管理”中找到“网页聊天”，审阅 `backend.node`、`remote.control` 等声明权限并启用。
 3. 打开“网页聊天”面板，填写：
    - 网页地址：`https://chat.example.com`，与服务器 `origin` 完全一致。
