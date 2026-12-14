@@ -18,11 +18,32 @@ test('a whole process starts collapsed, showing only the latest action during ex
  assert(completed.indexOf('页面已修复')>completed.indexOf('class="turn-process"'));
  const active=render(Transcript,items.slice(0,-1),'T');
  assert.match(active,/aria-expanded="false"/);assert.match(active,/执行命令 npm test/);
- assert.doesNotMatch(active,/command-card|正在运行测试|思考过程|class="working"/);
+ assert.match(active,/正在运行测试/);
+ assert.doesNotMatch(active,/command-card|思考过程|class="working"/);
  const next=render(Transcript,[...items.slice(0,-1),{id:'call',type:'mcpToolCall',tool:'lookup',turnId:'T',progressMessage:'查询文档'}],'T');
  assert.match(next,/调用 lookup · 查询文档/);assert.doesNotMatch(next,/npm test/);
  assert.equal((next.match(/class="process-toggle"/g)||[]).length,1);
  assert.match(render(Transcript,[],'T'),/class="working"/);
+});
+test('progress messages stay fully visible while running and fold only when their turn ends',()=>{
+ const {default:Transcript}=load();
+ const first={...items[2],text:'正在核对 **发布清单**，然后执行测试。'};
+ const second={...items[2],id:'second',text:'第一批测试已通过。'};
+ const data=[items[0],first,items[3],second];
+ const active=render(Transcript,data,'T');
+ for(const text of ['正在核对','第一批测试已通过'])assert.equal(active.split(text).length,2);
+ assert.match(active,/<strong>发布清单<\/strong>/);
+ assert.match(active,/1 项/);assert.equal(active.split('class="process-toggle"').length,2);
+ assert.doesNotMatch(active,/command-card/);
+ const only=render(Transcript,[first],'T');
+ assert.match(only,/正在核对/);assert.doesNotMatch(only,/process-toggle/);
+ const question={...items[2],id:'q',questions:[{question:'请确认选项'}],text:'请确认'};
+ const split=render(Transcript,[first,question,second,items[3]],'T');
+ assert.match(split,/正在核对/);assert.match(split,/第一批测试已通过/);assert.match(split,/请确认选项/);
+ for(const activeTurn of [null,'next']){
+  const done=render(Transcript,[...data,items[4]],activeTurn);
+  assert.doesNotMatch(done,/正在核对|第一批测试已通过/);assert.match(done,/3 项/);assert.match(done,/页面已修复/);
+ }
 });
 test('grouping preserves message order, turn boundaries, ordinary user messages and interactive questions',()=>{
  const {groupTranscript}=load();const data=[

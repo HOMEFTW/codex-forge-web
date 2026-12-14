@@ -13,6 +13,9 @@
 .thread-message-card{width:100%;max-width:100%}.thread-message-source{display:flex;align-items:center;gap:8px;margin:8px 0 13px;color:var(--muted);font-size:11px}.thread-message-source code{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}.thread-message-source button{margin-left:auto;flex-shrink:0;font-size:11px}.thread-message-card>.markdown{margin-bottom:8px}.thread-message-card>button{font-size:11px;color:var(--muted)}@media(max-width:759px){.thread-message-source{flex-wrap:wrap}.thread-message-source button{margin-left:0;min-height:36px}}
 
 .turn-process{width:100%;min-width:0;margin:10px 0;color:var(--text)}
+.turn-process[data-live]{display:flex;flex-direction:column}
+.turn-process[data-live]>.process-toggle[aria-expanded=false]{order:1}
+.process-previews>.commentary{margin:10px 0;overflow-wrap:anywhere}
 .process-toggle{display:flex;justify-content:flex-start;width:100%;gap:8px;min-height:36px;padding:5px 4px;text-align:left;white-space:nowrap;color:var(--muted);font-size:13px;line-height:1.5}
 .process-toggle:hover,.process-toggle:focus-visible{color:var(--text)}
 .process-label{min-width:0;overflow:hidden;text-overflow:ellipsis}

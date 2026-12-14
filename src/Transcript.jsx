@@ -1,4 +1,4 @@
-import React,{useId,useState} from 'react';
+import React,{useEffect,useId,useState} from 'react';
 import TranscriptItem,{commandSummary,ToolImages} from './TranscriptItem.jsx';
 import {delegation,receivedToolMessage} from './thread-message.js';
 import {messageText} from './history.js';
@@ -33,19 +33,20 @@ function activityLabel(item){
   return [name?'调用 '+name:'调用工具',item.progressMessage].filter(Boolean).join(' · ');
  }
  if(item.type==='webSearch')return [({openPage:'打开网页',findInPage:'查找网页内容'})[item.action?.type]||'搜索网页',item.action?.query||item.query||item.action?.url].filter(Boolean).join(' ');
- if(item.type==='agentMessage')return messageText(item)||'正在处理';
  if(item.type==='fileChange')return '修改文件 '+(item.changes?.[0]?.path||'');
  return ({reasoning:'思考中',turnPlan:'更新计划',plan:'制定计划',turnDiff:'汇总文件变更',collabAgentToolCall:'子代理协作',subAgentActivity:'子代理动态',contextCompaction:'整理上下文',userMessage:'收到会话消息'})[item.type]||'正在处理';
 }
 
-function ProcessGroup({group,running,renderItem,onFile}){
+function ProcessGroup({group,live,running,renderItem,onFile}){
  const [open,setOpen]=useState(false),panelId=useId();
- const work=group.items.filter(item=>!isImage(item));
+ useEffect(()=>{if(!live)setOpen(false);},[live]);
+ const visible=item=>isImage(item)||(live&&item.type==='agentMessage'&&item.phase==='commentary');
+ const work=group.items.filter(item=>!visible(item));
  const failed=work.some(item=>item.error||item.success===false||['failed','errored'].includes(item.status));
  const latest=group.items.at(-1);
- const showActivity=running&&!isImage(latest);
+ const showActivity=running&&!visible(latest);
  const label=showActivity?activityLabel(latest):'处理过程';
- return <section className="turn-process">
+ return <section className="turn-process" data-live={live||undefined}>
   {work.length>0&&<button className="process-toggle" aria-expanded={open} aria-controls={panelId} onClick={()=>setOpen(value=>!value)}>
    {showActivity&&<span className="running-dot" aria-hidden="true"/>}
    <span className="process-label">{label}</span>
@@ -54,7 +55,7 @@ function ProcessGroup({group,running,renderItem,onFile}){
    <svg className="process-chevron" width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"><path d="m6 4 4 4-4 4" stroke="currentColor" strokeWidth="1.5" fill="none" strokeLinecap="round" strokeLinejoin="round"/></svg>
   </button>}
   <div id={panelId} className={open?'turn-process-items':'process-previews'}>
-   {group.items.map(item=>isImage(item)?renderItem(item):<React.Fragment key={item.id}>
+   {group.items.map(item=>visible(item)?renderItem(item):<React.Fragment key={item.id}>
     {open&&renderItem(item,isTool(item))}
     {isTool(item)&&<ToolImages item={item} onFile={onFile}/>}
    </React.Fragment>)}
@@ -66,7 +67,7 @@ export default function Transcript({items,activeTurn,...props}){
  const current=activeTurn?groups.findLast(group=>group.turnId===activeTurn):null;
  const renderItem=(item,separateImages=false)=><TranscriptItem key={item.id} item={item} streaming={!!activeTurn&&item.turnId===activeTurn} separateImages={separateImages} {...props}/>;
  return <>
-  {groups.map(group=>group.items?<ProcessGroup key={group.key} group={group} running={group===current} renderItem={renderItem} onFile={props.onFile}/>:renderItem(group.item))}
+  {groups.map(group=>group.items?<ProcessGroup key={group.key} group={group} live={!!activeTurn&&group.turnId===activeTurn} running={group===current} renderItem={renderItem} onFile={props.onFile}/>:renderItem(group.item))}
   {activeTurn&&!current&&<div className="working"><span className="running-dot"/>正在处理<span className="working-pulse">…</span></div>}
  </>;
 }
