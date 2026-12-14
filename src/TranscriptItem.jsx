@@ -36,15 +36,39 @@ export function SearchResults({results}) {
  return rows.length?<div className="search-results">{rows.map(row=><a className="search-result" href={row.url} key={row.url} target="_blank" rel="noopener noreferrer"><small>{new URL(row.url).hostname}</small><strong>{row.title}</strong>{row.snippet&&<p>{row.snippet}</p>}<span aria-hidden="true">↗</span></a>)}</div>:null;
 }
 
-function ContentBlocks({content,onFile,onOpenThread}) {
+export function commandSummary(item){
+ const action=item.commandActions?.find(x=>x.type!=='unknown');
+ const label=({read:'读取文件',listFiles:'浏览目录',search:'搜索文件'})[action?.type]||'执行命令';
+ const command=(item.command||'').replace(/^(?:"[^"]*\\(?:pwsh|powershell)\.exe"|(?:pwsh|powershell)(?:\.exe)?)\s+-Command\s+/i,'').replace(/\s+/g,' ').trim();
+ return {label,detail:action?.name||action?.query||command};
+}
+
+const isImageBlock=part=>['image','inputImage','input_image'].includes(part?.type);
+const toolContent=item=>item.result?.content||item.contentItems||(Array.isArray(item.output)?item.output:null);
+function imageBlocks(content){
+ const images=[];
+ for(const part of content||[]){
+  if(isImageBlock(part))images.push(part);
+  else if(typeof part?.text==='string'&&part.text.includes('"content"')&&/image/i.test(part.text)){
+   let data;try{data=JSON.parse(part.text);}catch{continue;}
+   if(Array.isArray(data?.content))images.push(...imageBlocks(data.content));
+  }
+ }
+ return images;
+}
+export function ToolImages({item,onFile}){
+ const images=useMemo(()=>imageBlocks(toolContent(item)),[item]);
+ return images.length?<ContentBlocks content={images} onFile={(ref,preview)=>onFile(item,ref,preview)}/>:null;
+}
+function ContentBlocks({content,onFile,onOpenThread,separateImages=false}) {
  return <div className="tool-content">{(content||[]).map((part,i)=>{
   if(typeof part==='string')return <RichText key={i} text={part} onFile={onFile} onOpenThread={onOpenThread}/>;
   if(['text','inputText','input_text','output_text'].includes(part.type)){
    let data;try{data=JSON.parse(part.text);}catch{}
-   if(data&&typeof data==='object')return data.content?<ContentBlocks key={i} content={data.content} onFile={onFile} onOpenThread={onOpenThread}/>:<DataView key={i} value={data}/>;
+   if(data&&typeof data==='object')return data.content?<ContentBlocks key={i} content={data.content} onFile={onFile} onOpenThread={onOpenThread} separateImages={separateImages}/>:<DataView key={i} value={data}/>;
    return <RichText key={i} text={part.text||''} onFile={onFile} onOpenThread={onOpenThread}/>;
   }
-  if(['image','inputImage','input_image'].includes(part.type))return <Media key={i} source={part.imageUrl||part.image_url||part.url||(part.data?`data:${part.mimeType||'image/png'};base64,${part.data}`:'')} label="工具返回图片" onFile={onFile}/>;
+  if(isImageBlock(part))return separateImages?null:<Media key={i} source={part.imageUrl||part.image_url||part.url||(part.data?`data:${part.mimeType||'image/png'};base64,${part.data}`:'')} label="工具返回图片" onFile={onFile}/>;
   if(['audio','inputAudio'].includes(part.type))return <Media key={i} kind="audio" source={part.audioUrl||part.url||(part.data?`data:${part.mimeType||'audio/wav'};base64,${part.data}`:'')} label="音频" onFile={onFile}/>;
   if(part.type==='resource_link')return <div key={i} className="module-card resource-link"><strong>{part.title||part.name||'资源'}</strong>{part.description&&<p>{part.description}</p>}{safeUrl(part.uri)?<a href={part.uri} target="_blank" rel="noopener noreferrer">打开资源 ↗</a>:<small>此资源可在本机 Codex 中打开。</small>}</div>;
   if(part.type==='resource')return part.resource?.text?<RichText key={i} text={part.resource.text} onFile={onFile}/>:<DataView key={i} value={{uri:part.resource?.uri,mimeType:part.resource?.mimeType}}/>;
@@ -52,13 +76,13 @@ function ContentBlocks({content,onFile,onOpenThread}) {
  })}</div>;
 }
 
-function ToolResult({item,onFile,onOpenThread}) {
- const content=item.result?.content||item.contentItems||(Array.isArray(item.output)?item.output:null);
+function ToolResult({item,onFile,onOpenThread,separateImages}) {
+ const content=toolContent(item);
  const appUri=item.mcpAppUi?.resourceUri||item.mcpAppResourceUri;
  return <>
   {item.progressMessage&&<div className="tool-progress" role="status">{item.progressMessage}</div>}
   {item.error&&<p className="error-text" role="alert">{item.error.message||String(item.error)}</p>}
-  {content?<ContentBlocks content={content} onFile={onFile} onOpenThread={onOpenThread}/>:typeof item.output==='string'?<RichText text={item.output} onFile={onFile}/>:item.result&&<DataView value={item.result}/>}
+  {content?<ContentBlocks content={content} onFile={onFile} onOpenThread={onOpenThread} separateImages={separateImages}/>:typeof item.output==='string'?<RichText text={item.output} onFile={onFile}/>:item.result&&<DataView value={item.result}/>}
   {item.result?.structuredContent!=null&&<details className="structured-result" open={!content?.length}><summary>结构化结果</summary><DataView value={item.result.structuredContent}/></details>}
   {appUri&&<div className="desktop-module"><strong>{item.appContext?.appName||'应用交互卡片'}</strong><span>此应用需要桌面连接，请在本机 Codex 中打开。返回内容已显示在上方。</span></div>}
   {item.arguments!=null&&<details className="tool-arguments"><summary>调用参数</summary><DataView value={item.arguments}/></details>}
@@ -69,7 +93,7 @@ function QuestionCards({questions,onCompose}) {
  return <div className="question-cards">{questions.map((q,i)=><section key={i} className="module-card"><strong>{q.title||q.question}</strong><div className="question-options">{q.options?.map((option,j)=>{const text=typeof option==='string'?option:option.label;return <button key={j} title="填入回复，确认后发送" onClick={()=>onCompose?.(`${q.title||q.question}\n${text}`)}>{text}</button>;})}</div><small className="module-muted">选择会填入输入框，确认后发送。</small></section>)}</div>;
 }
 
-export default function TranscriptItem({item:source,onRead,onFile,onOpenThread,onCompose,sources,models=[],threads=[],threadId,streaming=false}) {
+export default function TranscriptItem({item:source,onRead,onFile,onOpenThread,onCompose,sources,models=[],threads=[],threadId,streaming=false,separateImages=false}) {
  const [detail,setDetail]=useState(null),[busy,setBusy]=useState(false),[error,setError]=useState('');
  useEffect(()=>{setDetail(null);setError('');},[source]);
  const item=detail?{...source,...detail}:source,text=item.type==='agentMessage'?assistantText(messageText(item),{streaming}):messageText(item);
@@ -93,9 +117,9 @@ export default function TranscriptItem({item:source,onRead,onFile,onOpenThread,o
  if(item.type==='collabAgentToolCall'||item.type==='subAgentActivity')return <section className="module-card agent-card"><header className="module-toolbar"><strong>{item.type==='subAgentActivity'?'子代理动态':'子代理协作'}</strong><Status item={item}/></header>{item.prompt&&<RichText text={item.prompt}/>}<div className="agent-grid">{agentEntries(item,threads).map(agent=><div className="agent-row" key={agent.id}><span className="agent-avatar">◇</span><div><strong>{agent.name}</strong><small>{agent.role} {agent.model&&modelLabel(agent.model,models)} {['active','running'].includes(agent.status)&&<span className="running-dot" aria-label="正在运行"/>} {statusText(agent.status)}</small>{agent.message&&<RichText text={agent.message}/>}</div>{onOpenThread&&<button onClick={()=>onOpenThread(agent.id)}>查看会话 ↗</button>}</div>)}</div></section>;
  if(['contextCompaction','sleep','enteredReviewMode','exitedReviewMode','hookPrompt'].includes(item.type))return <details className="activity system-activity"><summary>{{contextCompaction:'已整理上下文',sleep:`等待 ${formatDuration(item.durationMs)}`,enteredReviewMode:'开始代码审查',exitedReviewMode:'代码审查完成',hookPrompt:'启动钩子反馈'}[item.type]}</summary>{(item.review||item.fragments)&&<RichText text={item.review||item.fragments.map(x=>x.text).join('\n')}/>}</details>;
  if(item.type==='commandExecution'){
-  const action=item.commandActions?.find(x=>x.type!=='unknown'),label=action?{read:'读取文件',listFiles:'浏览目录',search:'搜索文件'}[action.type]:'执行命令';
-  return <details className={'module-card command-card '+(item.status==='failed'?'failed':'')} onToggle={expand}><summary><span className="module-symbol">›_</span><span className="module-title"><strong>{label}</strong><span>{action?.name||action?.query||item.command}</span></span><Status item={item}/></summary><div className="command-meta">{item.cwd&&<span title={item.cwd}>{item.cwd}</span>}{item.processId&&<span>进程 {item.processId}</span>}</div><CodeBlock language="bash" text={item.command||''}/>{busy?<p role="status">正在读取完整输出…</p>:error?<p className="error-text">{error}<button onClick={read}>重试</button></p>:item.outputDeferred?<button onClick={read}>读取完整输出</button>:<div className="terminal-output"><div className="module-toolbar"><span>输出</span><CopyButton text={item.aggregatedOutput||''}/></div><pre tabIndex={0}>{(item.aggregatedOutput||'').replace(/\x1b\[[0-9;?]*[A-Za-z]/g,'')||'（无输出）'}</pre></div>}{item.terminalInput&&<details><summary>终端输入</summary><pre>{item.terminalInput}</pre></details>}{item.exitCode!=null&&<footer className={item.exitCode===0?'command-success':'error-text'}>退出码 {item.exitCode}</footer>}</details>;
+  const {label,detail:description}=commandSummary(item);
+  return <details className={'module-card command-card '+(item.status==='failed'?'failed':'')} onToggle={expand}><summary><span className="module-symbol">›_</span><span className="module-title"><strong>{label}</strong><span>{description}</span></span><Status item={item}/></summary><div className="command-meta">{item.cwd&&<span title={item.cwd}>{item.cwd}</span>}{item.processId&&<span>进程 {item.processId}</span>}</div><CodeBlock language="bash" text={item.command||''}/>{busy?<p role="status">正在读取完整输出…</p>:error?<p className="error-text">{error}<button onClick={read}>重试</button></p>:item.outputDeferred?<button onClick={read}>读取完整输出</button>:<div className="terminal-output"><div className="module-toolbar"><span>输出</span><CopyButton text={item.aggregatedOutput||''}/></div><pre tabIndex={0}>{(item.aggregatedOutput||'').replace(/\x1b\[[0-9;?]*[A-Za-z]/g,'')||'（无输出）'}</pre></div>}{item.terminalInput&&<details><summary>终端输入</summary><pre>{item.terminalInput}</pre></details>}{item.exitCode!=null&&<footer className={item.exitCode===0?'command-success':'error-text'}>退出码 {item.exitCode}</footer>}</details>;
  }
- if(['mcpToolCall','dynamicToolCall','functionCallOutput'].includes(item.type))return <details className={'module-card tool-card '+(item.status==='failed'?'failed':'')} onToggle={expand}><summary><span className="module-symbol">◇</span><span className="module-title"><strong>{item.tool||item.name||'工具结果'}</strong><span>{item.server||item.namespace||''}</span></span><Status item={item}/></summary>{busy?<p role="status">正在读取完整结果…</p>:error?<p className="error-text">{error}<button onClick={read}>重试</button></p>:item.outputDeferred?<button onClick={read}>读取完整结果</button>:<ToolResult item={item} onFile={file} onOpenThread={onOpenThread}/>}</details>;
+ if(['mcpToolCall','dynamicToolCall','functionCallOutput'].includes(item.type))return <details className={'module-card tool-card '+(item.status==='failed'?'failed':'')} onToggle={expand}><summary><span className="module-symbol">◇</span><span className="module-title"><strong>{item.tool||item.name||'工具结果'}</strong><span>{item.server||item.namespace||''}</span></span><Status item={item}/></summary>{busy?<p role="status">正在读取完整结果…</p>:error?<p className="error-text">{error}<button onClick={read}>重试</button></p>:item.outputDeferred?<button onClick={read}>读取完整结果</button>:<ToolResult item={item} onFile={file} onOpenThread={onOpenThread} separateImages={separateImages&&!detail}/>}</details>;
  return <details className="module-card"><summary>{item.type==='error'?'执行错误':item.type||'消息'}<Status item={item}/></summary><DataView value={item}/></details>;
 }

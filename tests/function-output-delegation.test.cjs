@@ -14,7 +14,11 @@ test('native function output delegation displays an incoming message with a sour
 test('native output messages fold with intermediate work and keep final replies visible after completion',()=>{
  const items=[item,{id:'done',type:'agentMessage',turnId:item.turnId,phase:'final_answer',text:'完成后的最终回复'}];
  const done=render(Transcript,{items,activeTurn:null,threadId:'recipient'}),running=render(Transcript,{items,activeTurn:item.turnId,threadId:'recipient'});
- assert.match(done,/收到其他会话的消息/);assert.doesNotMatch(done,/<details class="turn-process"[^>]* open/);assert(done.indexOf('完成后的最终回复')>done.indexOf('</details>'));assert.match(running,/<details class="turn-process" open/);
+ for(const html of [done,running]){
+  assert.match(html,/aria-expanded="false"/);assert.doesNotMatch(html,/codex_delegation|请核对/);
+  assert(html.indexOf('完成后的最终回复')>html.indexOf('</section>'));
+ }
+ assert.match(done,/处理过程/);assert.match(running,/收到会话消息/);
 });
 test('unrelated tool output, ordinary replies and quoted envelope examples keep their original rendering',()=>{
  for(const other of [{...item,name:'read_thread'},{...item,namespace:'other_server'},{...item,output:'```xml\n'+output+'\n```'},{...item,output:'普通返回结果'}]){

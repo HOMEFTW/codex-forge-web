@@ -8,13 +8,21 @@ const items=[
  {id:'tool',type:'commandExecution',turnId:'T',command:'npm test',status:'completed'},
  {id:'final',type:'agentMessage',turnId:'T',phase:'final_answer',text:'页面已修复'}
 ];
-test('completed turn hides intermediate work in a closed group and retains the prompt and final answer outside',()=>{
- const {default:Transcript}=load();const html=renderToStaticMarkup(React.createElement(Transcript,{items,activeTurn:null}));
- assert.match(html,/<details class="turn-process"/);assert.doesNotMatch(html,/<details class="turn-process"[^>]* open/);
- assert(html.indexOf('请修复页面')<html.indexOf('class="turn-process"'));
- assert(html.indexOf('页面已修复')>html.lastIndexOf('</details>'));
- assert.match(html,/3 项/);assert.match(html,/正在运行测试/);assert.match(html,/npm test/);
- const active=renderToStaticMarkup(React.createElement(Transcript,{items,activeTurn:'T'}));assert.match(active,/<details class="turn-process" open/);
+const render=(Transcript,items,activeTurn=null)=>renderToStaticMarkup(React.createElement(Transcript,{items,activeTurn}));
+test('a whole process starts collapsed, showing only the latest action during execution',()=>{
+ const {default:Transcript}=load();
+ const completed=render(Transcript,items);
+ assert.match(completed,/aria-expanded="false"/);assert.match(completed,/处理过程/);
+ assert.match(completed,/3 项/);assert.doesNotMatch(completed,/npm test|正在运行测试|检查代码/);
+ assert(completed.indexOf('请修复页面')<completed.indexOf('class="turn-process"'));
+ assert(completed.indexOf('页面已修复')>completed.indexOf('class="turn-process"'));
+ const active=render(Transcript,items.slice(0,-1),'T');
+ assert.match(active,/aria-expanded="false"/);assert.match(active,/执行命令 npm test/);
+ assert.doesNotMatch(active,/command-card|正在运行测试|思考过程|class="working"/);
+ const next=render(Transcript,[...items.slice(0,-1),{id:'call',type:'mcpToolCall',tool:'lookup',turnId:'T',progressMessage:'查询文档'}],'T');
+ assert.match(next,/调用 lookup · 查询文档/);assert.doesNotMatch(next,/npm test/);
+ assert.equal((next.match(/class="process-toggle"/g)||[]).length,1);
+ assert.match(render(Transcript,[],'T'),/class="working"/);
 });
 test('grouping preserves message order, turn boundaries, ordinary user messages and interactive questions',()=>{
  const {groupTranscript}=load();const data=[
@@ -39,13 +47,12 @@ test('sent and received cross-chat messages share the collapsible process withou
  ];
  assert.deepEqual(JSON.parse(JSON.stringify(groupTranscript(data).map(g=>g.items?g.items.map(i=>i.id):g.item.id))),['u',['receive','send','tool'],'final','example']);
  const html=renderToStaticMarkup(React.createElement(Transcript,{items:data,activeTurn:null,threadId:'A',onOpenThread:()=>{}}));
- const start=html.indexOf('class="turn-process"'),end=html.lastIndexOf('</details>');
- for(const label of ['收到其他会话的消息','发往其他会话的消息','打开来源会话','打开目标会话'])assert(html.indexOf(label)>start&&html.indexOf(label)<end,label);
- assert.doesNotMatch(html,/<details class="turn-process"[^>]* open/);
- assert(html.indexOf('请修复页面')<start);assert(html.indexOf('页面已修复')>end);
- const active=renderToStaticMarkup(React.createElement(Transcript,{items:data,activeTurn:'T'}));assert.match(active,/<details class="turn-process" open/);
+ const start=html.indexOf('class="turn-process"');
+ assert.match(html,/3 项/);assert.doesNotMatch(html.slice(start,html.indexOf('页面已修复')),/检查完成|请继续核对/);
+ assert.match(html,/示例：[\s\S]*检查完成/);
+ assert(html.indexOf('请修复页面')<start);assert(html.indexOf('页面已修复')>start);
 });
-test('debug imageView screenshots fold with the tool process while user and final-answer images stay visible',()=>{
+test('viewed screenshots remain visible with the user and final answer images',()=>{
  const {groupTranscript,default:Transcript}=load();
  const data=[
   {id:'user-image',type:'userMessage',turnId:'T',content:[{type:'text',text:'请检查页面'},{type:'localImage',path:'D:/input.png'}]},
@@ -55,9 +62,27 @@ test('debug imageView screenshots fold with the tool process while user and fina
  const groups=groupTranscript(data);
  assert.deepEqual(JSON.parse(JSON.stringify(groups.map(g=>g.items?g.items.map(i=>i.id):g.item.id))),['user-image',['tool','debug-image'],'final-image']);
  const html=renderToStaticMarkup(React.createElement(Transcript,{items:data,activeTurn:null}));
- assert.doesNotMatch(html,/<details class="turn-process"[^>]* open/);
- assert(html.indexOf('查看的图片')>html.indexOf('class="turn-process"'));
- assert(html.indexOf('查看的图片')<html.lastIndexOf('</details>'));
+ assert.match(html,/aria-expanded="false"/);
+ assert(html.indexOf('查看的图片')>html.indexOf('</button>',html.indexOf('class="process-toggle"')));
  assert(html.indexOf('附加图片')<html.indexOf('class="turn-process"'));
- assert(html.indexOf('交付截图')>html.lastIndexOf('</details>'));
+ assert(html.indexOf('交付截图')>html.indexOf('查看的图片'));
+});
+
+test('one row spans image progress and inline tool images, without disclosing other tool output',()=>{
+ const {default:Transcript}=load();
+ const image={type:'image',data:'AAAA',mimeType:'image/png'};
+ const generating={type:'imageGeneration',turnId:'T',id:'gen',status:'inProgress'};
+ const visualOnly=render(Transcript,[generating],'T');
+ assert.match(visualOnly,/正在生成/);assert.doesNotMatch(visualOnly,/process-toggle|class="working"/);
+ const mixed=[items[3],generating,
+  {type:'mcpToolCall',id:'shot',turnId:'T',tool:'screenshot',result:{content:[image,{type:'text',text:'诊断输出'}]}},
+  {type:'dynamicToolCall',id:'nested',turnId:'T',contentItems:[{type:'text',text:JSON.stringify({content:[image]})}]},
+  {type:'commandExecution',id:'err',turnId:'T',command:'pwsh -Command check.ps1',status:'failed'}];
+ const html=render(Transcript,mixed,'T');
+ assert.equal((html.match(/class="process-toggle"/g)||[]).length,1);
+ assert.equal((html.match(/alt="工具返回图片"/g)||[]).length,2);
+ assert.match(html,/执行命令 check.ps1/);assert.match(html,/含失败记录/);
+ assert.match(html,/正在生成/);assert.doesNotMatch(html,/诊断输出|npm test|pwsh -Command/);
+ const done=render(Transcript,[{...generating,status:'completed',result:'AAAA'}]);
+ assert.match(done,/alt="生成的图片"/);
 });
