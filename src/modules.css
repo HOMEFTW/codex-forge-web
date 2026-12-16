@@ -27,3 +27,7 @@
 .turn-process-items>.message{margin-top:12px}
 .thread-message-source>span[title]{min-width:0;overflow-wrap:anywhere}
 @media(max-width:759px){.process-toggle{min-height:44px;gap:6px}.turn-process-items{padding-left:9px}}
+
+.chat-file{display:inline-flex;align-items:center;gap:6px;max-width:100%;min-width:0;vertical-align:middle;padding:5px 9px;border:1px solid var(--line);border-radius:9px;color:var(--text);background:var(--surface);font-size:13px;line-height:1.45;text-align:left;white-space:normal;overflow-wrap:anywhere}
+.chat-file::before{content:'';width:11px;height:14px;flex:none;border:1.5px solid var(--muted);border-radius:2px;background:linear-gradient(var(--muted),var(--muted)) center 65%/6px 1px no-repeat}
+.chat-file:hover{background:var(--hover)}

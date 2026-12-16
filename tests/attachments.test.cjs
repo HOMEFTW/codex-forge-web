@@ -18,3 +18,14 @@ test('attachments require a native message reference and transfer exact bytes in
  await assert.rejects(readAttachment(forge,{...params,reference:path.join(root,'secret')}),/未被/);
  await assert.rejects(readAttachment(forge,{...params,offset:-1}),/无效/);
 });
+
+test('only the exact path from a native file citation is downloadable',async t=>{
+ const root=fs.mkdtempSync(path.join(require('node:os').tmpdir(),'forge-cite-'));
+ t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
+ const file=path.join(root,'图纸 01.pdf');fs.writeFileSync(file,'test');
+ const item={id:'a',type:'agentMessage',text:':codex-file-citation{path='+JSON.stringify(file)+' purpose="source"}'};
+ const forge={request:async()=>({data:[{item}]})};
+ const args={threadId:'t',turnId:'r',itemId:'a',reference:file};
+ assert.equal((await readAttachment(forge,args)).name,'图纸 01.pdf');
+ await assert.rejects(readAttachment(forge,{...args,reference:file+'x'}),/未被/);
+});

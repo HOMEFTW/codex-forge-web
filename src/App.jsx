@@ -16,6 +16,7 @@ import {agentInfo,threadTitle,mainThreads} from './subagents.js';
 import {transferAttachment} from './transfer-client.js';
 import Transcript from './Transcript.jsx';
 import {CopyButton} from './RichText.jsx';
+import {useSlashMenu,commandInfo} from './SlashMenu.jsx';
 import ModelOptions from './ModelOptions.jsx';
 import {modelId,modelLabel,modelTiers,modelSettings} from './models.js';
 import {searchResults} from './render-data.js';
@@ -24,7 +25,7 @@ import './modules.css';
 
 const glyphs = {camera:'M3 7h4l2-3h6l2 3h4v14H3zM16 13a4 4 0 1 1-8 0 4 4 0 0 1 8 0',transfer:'M7 20V4M3 8l4-4 4 4M17 4v16M13 16l4 4 4-4',lock:'M5 10h14v11H5zM8 10V6a4 4 0 0 1 8 0v4M12 14v3',menu:'M4 5h16M4 12h16M4 19h16',sidebar:'M4 3h16v18H4zM9 3v18',new:'M14 4l6 6M5 19l4-1L21 6l-4-4L5 14z',search:'M21 21l-5-5M18 10a8 8 0 1 1-16 0 8 8 0 0 1 16 0',folder:'M3 6h7l2 3h9v11H3z',plus:'M12 4v16M4 12h16',arrow:'M12 20V4M5 11l7-7 7 7',down:'M6 9l6 6 6-6',check:'M5 12l4 4L19 6',close:'M6 6l12 12M18 6L6 18',settings:'M9 3h6l1 4 4 2v6l-4 2-1 4H9l-1-4-4-2V9l4-2zM15 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0',home:'M3 11l9-8 9 8v10h-6v-7H9v7H3z',archive:'M4 8h16v13H4zM3 3h18v5H3zM9 12h6',refresh:'M20 7a8 8 0 1 0 1 8M20 2v6h-6',copy:'M8 8h13v13H8zM16 8V3H3v13h5',stop:'M6 6h12v12H6z',bolt:'M13 2L4 14h7l-1 8 10-13h-7z',computer:'M3 3h18v14H3zM8 21h8M12 17v4',shield:'M12 2l8 4v6c0 6-8 10-8 10S4 18 4 12V6z',code:'M8 5l-6 7 6 7M16 5l6 7-6 7',more:'M5 12h.01M12 12h.01M19 12h.01',back:'M15 5l-7 7 7 7',logout:'M9 4H3v16h6M13 7l5 5-5 5M8 12h12',paperclip:'M8 12l7-7a4 4 0 0 1 6 6L10 22a6 6 0 0 1-8-8L13 3M6 15l10-10',chat:'M3 3h18v14H9l-6 4z',moon:'M21 13A9 9 0 0 1 11 3a9 9 0 1 0 10 10',sun:'M12 2v2M12 20v2M2 12h2M20 12h2M5 5l2 2M17 17l2 2M5 19l2-2M17 7l2-2M16 12a4 4 0 1 1-8 0 4 4 0 0 1 8 0'};
 function Icon({name,size=18,...props}) { return <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" {...props}><path d={glyphs[name] || glyphs.chat}/></svg>; }
-const effortLabels = {none:'无',minimal:'最小',low:'低',medium:'中',high:'高',xhigh:'极高',max:'最高',ultra:'Ultra'};
+const effortLabels = {none:'无',minimal:'最小',low:'低',medium:'中',high:'高',xhigh:'极高',max:'最高',ultra:'Ultra',persistent:'Persistent'};
 const tierLabels = {default:'标准',standard:'标准',fast:'Fast',priority:'Fast',ultrafast:'Ultrafast'};
 const titleOf = threadTitle;
 const shortPath = value => value?.split(/[\\/]/).filter(Boolean).at(-1) || '选择项目';
@@ -236,11 +237,13 @@ function App() {
  useEffect(()=>{if(autoScroll.current)endRef.current?.scrollIntoView({behavior:'instant',block:'end'});},[items,activeTurn]);
  useEffect(()=>{const close=e=>{if(!e.target.closest('[data-popover]'))setPopover(null);};document.addEventListener('pointerdown',close);return()=>document.removeEventListener('pointerdown',close);},[]);
  useEffect(()=>{if(!auth||locked)return;const key=e=>{if(!agentRoomOpen&&(e.ctrlKey||e.metaKey)&&e.key==='k'){e.preventDefault();setSidebar(true);document.querySelector('#search')?.focus();}if(!agentRoomOpen&&(e.ctrlKey||e.metaKey)&&e.key==='n'){e.preventDefault();newChatRef.current();}if(e.key==='Escape'){setPopover(null);setSettings(false);} };document.addEventListener('keydown',key);return()=>document.removeEventListener('keydown',key);},[auth,locked,agentRoomOpen]);
- const saveDraft=()=>draftsRef.current.set(selectedRef.current?.id||'new',{draft,attachments});
+ const [commandResult,setCommandResult]=useState(null);
+ useEffect(()=>setCommandResult(null),[selected?.id]);
+ const saveDraft=(clear=false)=>draftsRef.current.set(selectedRef.current?.id||'new',{draft:clear?'':draft,attachments});
  const restoreDraft=id=>{const saved=draftsRef.current.get(id);setDraft(saved?.draft||'');setAttachments(saved?.attachments||[]);};
- const selectThread=async thread=>{
+ const selectThread=async (thread,clear=false)=>{
    suspendPrediction();
-   saveDraft();restoreDraft(thread.id);
+   saveDraft(clear);restoreDraft(thread.id);
    const version=++selectionVersion.current;selectedRef.current=thread;setSelected(thread);setItems([]);setHistoryCursor(null);setUsage(getThreadUsage(usageByThread.current,thread.id));setActiveTurn(null);setLoading(true);setError('');autoScroll.current=true;
    if(innerWidth<760)setSidebar(false);
    try{const resume=await loadThreadSession(call,thread);if(version!==selectionVersion.current)return;
@@ -249,24 +252,37 @@ function App() {
     await Promise.all([reloadActiveTurn(thread.id),reloadHistory(thread.id)]);
    }catch(e){if(version===selectionVersion.current)setError(e.message);}finally{if(version===selectionVersion.current)setLoading(false);}
  };
- const newChat=()=>{suspendPrediction();saveDraft();restoreDraft('new');++selectionVersion.current;selectedRef.current=null;setSelected(null);setItems([]);setActiveTurn(null);setHistoryCursor(null);setUsage(null);setError('');setCwd(projectPath(project)||boot?.defaults?.cwd||'');if(innerWidth<760)setSidebar(false);inputRef.current?.focus();};
+ const newChat=(clear=false)=>{suspendPrediction();saveDraft(clear===true);restoreDraft('new');++selectionVersion.current;selectedRef.current=null;setSelected(null);setItems([]);setActiveTurn(null);setHistoryCursor(null);setUsage(null);setError('');setCwd(projectPath(project)||boot?.defaults?.cwd||'');if(innerWidth<760)setSidebar(false);inputRef.current?.focus();};
  newChatRef.current=newChat;
  const selectedModel=models.find(m=>modelId(m)===model);
  const efforts=selectedModel?.supportedReasoningEfforts||[];
  const tiers=modelTiers(selectedModel);
  const chooseModel=m=>{const next=modelSettings(m,{effort,tier});setModel(next.model);setEffort(next.effort);setTier(next.tier);};
- const send=async()=>{
-  if((!draft.trim()&&!attachments.length)||sending||attaching||!connection.online)return;
+ const ensureThread=async()=>{
+  if(selectedRef.current)return selectedRef.current;
+  const version=selectionVersion.current;
+  const {thread}=await call('thread/start',{cwd:cwd||null,model:model||null,serviceTier:tier==='default'?null:tier,...(project?.id?{projectId:project.id}:{})});
+  if(version!==selectionVersion.current)throw Error('聊天已切换，操作已取消');
+  selectedRef.current=thread;setSelected(thread);++selectionVersion.current;
+  return thread;
+ };
+ const send=async({message=draft,sendMode=mode,goal=false}={})=>{
+  if((!message.trim()&&!attachments.length)||sending||attaching||!connection.online)return;
   suspendPrediction();
-  setSending(true);setError('');const text=draft,files=[...attachments];draftsRef.current.delete(selectedRef.current?.id||'new');let target=selectedRef.current;
+  setSending(true);setError('');const text=message,files=[...attachments];draftsRef.current.delete(selectedRef.current?.id||'new');let target=selectedRef.current;
   try{
-   if(!target){const result=await call('thread/start',{cwd:cwd||null,model:model||null,serviceTier:tier==='default'?null:tier,...(project?.id?{projectId:project.id}:{})});target=result.thread;selectedRef.current=target;setSelected(target);++selectionVersion.current;}
+   target=await ensureThread();
+   if(goal){
+    await call('thread/goal/set',{threadId:target.id,objective:text,origin:'user'});
+    if(selectedRef.current?.id!==target.id)return;
+    setMode('default');
+   }
    const input=[...(text.trim()?[{type:'text',text,text_elements:[]}]:[]),...files.map(f=>f.input)];
    const userId=crypto.randomUUID();setItems(prev=>[...prev,{id:'optimistic-'+userId,type:'userMessage',content:input,optimistic:true}]);setDraft('');setAttachments([]);autoScroll.current=true;
    if(activeTurn){await call('turn/steer',{threadId:target.id,expectedTurnId:activeTurn,input});}
-   else{const version=selectionVersion.current,revision=turnRevision.current;const params={threadId:target.id,input,model,effort,serviceTier:tier==='default'?null:tier,serviceTierForTurn:tier,clientUserMessageId:userId,collaborationMode:{mode,settings:{model,reasoning_effort:effort,developer_instructions:null}}};const r=await call('turn/start',params);if(selectedRef.current?.id===target.id&&version===selectionVersion.current&&revision===turnRevision.current)setActiveTurn(r.turn?.status==='inProgress'?r.turn.id:null);}
+   else{const version=selectionVersion.current,revision=turnRevision.current;const params={threadId:target.id,input,model,effort,serviceTier:tier==='default'?null:tier,serviceTierForTurn:tier,clientUserMessageId:userId,collaborationMode:{mode:sendMode,settings:{model,reasoning_effort:effort,developer_instructions:null}}};const r=await call('turn/start',params);if(selectedRef.current?.id===target.id&&version===selectionVersion.current&&revision===turnRevision.current)setActiveTurn(r.turn?.status==='inProgress'?r.turn.id:null);}
    report(()=>loadThreadsRef.current());
-  }catch(e){setError(e.message);setDraft(prev=>prev||text);setAttachments(prev=>prev.length?prev:files);setItems(prev=>prev.filter(i=>!i.optimistic));}finally{setSending(false);}
+  }catch(e){setError(e.message);setDraft(prev=>prev||draft);setAttachments(prev=>prev.length?prev:files);setItems(prev=>prev.filter(i=>!i.optimistic));}finally{setSending(false);}
  };
  const attachTransferred=(file,target=selectedRef.current?.id||'new',image=false)=>{
   const attachment=transferAttachment(file,image),append=previous=>previous.some(item=>item.transferId===file.id)?previous:[...previous,attachment];
@@ -340,12 +356,60 @@ function App() {
  };
  const changeTitle=async()=>{const name=prompt('聊天名称',titleOf(selected));if(name?.trim()){await call('thread/name/set',{threadId:selected.id,name:name.trim()});setSelected(prev=>({...prev,name:name.trim()}));await loadThreadsRef.current();}setPopover(null);};
  const toggleArchive=async()=>{await call(archived?'thread/unarchive':'thread/archive',{threadId:selected.id});newChat();await loadThreadsRef.current();};
- const fork=async()=>{const result=await call('thread/fork',{threadId:selected.id});await loadThreadsRef.current();await selectThread(result.thread);setPopover(null);};
+ const fork=async(clear=false)=>{const result=await call('thread/fork',{threadId:selected.id});await loadThreadsRef.current();await selectThread(result.thread,clear===true);setPopover(null);};
  const togglePin=id=>setPinned(prev=>{const next=prev.includes(id)?prev.filter(x=>x!==id):[...prev,id];localStorage.setItem('forge-web-pinned',JSON.stringify(next));return next;});
  const sources=useMemo(()=>searchResults(items.filter(x=>x.type==='webSearch').flatMap(x=>x.results||[])),[items]);
  const openThread=id=>report(async()=>{const result=await call('thread/read',{threadId:id,includeTurns:false});await selectThread(result.thread);});
  const composeReply=text=>{suspendPrediction();setDraft(previous=>previous?previous+'\n'+text:text);inputRef.current?.focus();};
  const showAgentRoom=()=>{suspendPrediction();setSidePanel(null);setPopover(null);setAgentRoomOpen(true);};
+ const runCommand=async(id,value)=>{
+  const threadId=selected?.id;
+  const show=result=>setCommandResult({...result,threadId});
+  const clear=()=>setDraft(prev=>prev===draft?'':prev);
+  suspendPrediction();setPopover(null);setError('');
+  if(['new','chat','project','fork','review','compact'].includes(id)&&attachments.length){
+   setError('请先发送或移除输入框中的附件');return;
+  }
+  switch(id){
+   case 'plan':
+    setMode((value||mode!=='plan')?'plan':'default');
+    if(value)return send({message:value,sendMode:'plan'});
+    return clear();
+   case 'goal':return send({message:value,sendMode:'default',goal:true});
+   case 'model':case 'persistent':
+    chooseModel(value.model);
+    if(id==='persistent'){setMode('default');setEffort('persistent');}
+    return clear();
+   case 'reasoning':setEffort(value.id);return clear();
+   case 'skill':
+    setAttachments(prev=>prev.some(a=>a.input.path===value.path)?prev:[...prev,{name:'$'+value.name,input:{type:'skill',name:value.name,path:value.path}}]);
+    return clear();
+   case 'init':return setDraft('请检查当前项目。如果根目录已有 AGENTS.md，请保留原文件并告知我。否则请根据项目的实际结构、构建、测试和编码约定创建 AGENTS.md。');
+   case 'new':newChat(true);setCwd(cwd);return;
+   case 'project':case 'chat':{
+    const next=value?.project||null;
+    newChat(true);selectProject(next);setCwd(projectPath(next)||boot?.defaults?.cwd||'');return;
+   }
+  }
+  setSending(true);
+  try{
+   if(id==='fork')return await fork(true);
+   if(id==='review'){
+    const target=await ensureThread();
+    const revision=turnRevision.current;
+    const result=await call('review/start',{threadId:target.id,target:value.instructions?{type:'custom',instructions:value.instructions}:{type:'uncommittedChanges'}});
+    if(selectedRef.current?.id===target.id&&revision===turnRevision.current&&result.turn?.status==='inProgress')setActiveTurn(result.turn.id);
+    report(()=>loadThreadsRef.current());
+   }else if(id==='compact'){
+    await call('thread/compact/start',{threadId});
+    show({title:'压缩上下文',lines:['已请求客户端压缩当前聊天']});
+   }else show(await commandInfo(id,{call,threadId,model:modelLabel(model,models)+' · '+(effortLabels[effort]||effort),usage,methods:boot.methods}));
+   clear();
+  }catch(e){setError(e.message);}finally{setSending(false);}
+ };
+ const slash=useSlashMenu({draft,setDraft,methods:boot?.methods,threadId:selected?.id,cwd,models,efforts,mode,active:!!activeTurn,projects,call,run:runCommand,
+  online:connection.online,composing,inputRef,busy:sending||attaching||loading,setError,info:commandResult?.threadId===selected?.id?commandResult:null,setInfo:setCommandResult,effortLabels});
+ const submit=()=>{if(!sending&&!attaching&&!loading&&!slash.submit())void send();};
  const lockPage=()=>{setProjectAction(null);suspendPrediction();saveDraft();sessionStorage.setItem('forge-web-locked','1');setLocking(true);setLockError('');setLocked(true);setAuth(false);setPluginsOpen(false);setAgentRoomOpen(false);setScreenshotOpen(false);setTransferOpen(false);setSettings(false);setPopover(null);setLoginNotice('');clientRef.current?.close();};
  const lockButton=<button className="lock-button" aria-label="锁定网页" title="锁定网页" onClick={lockPage}><Icon name="lock" size={18}/></button>;
  const screenshotButton=<button className="screenshot-button" title="获取截屏" aria-label="获取截屏" disabled={screenshotBusy} onClick={()=>{suspendPrediction();setScreenshotOpen(true);void screenshotRef.current?.capture();}}><Icon name="camera" size={20}/></button>;
@@ -383,14 +447,15 @@ function App() {
     <div ref={endRef}/></div>}
    </div>
    <div className="composer-area">{error&&<div className="error-banner" role="alert"><span>{error}</span><button aria-label="关闭错误" onClick={()=>setError('')}><Icon name="close" size={15}/></button></div>}<div className="composer-wrap"><div className="environment-row"><span><Icon name="computer" size={16}/>此计算机</span><button title={cwd} onClick={()=>setPopover(popover==='cwd'?null:'cwd')} data-popover><Icon name="folder" size={15}/><span>{shortPath(cwd)}</span></button>{popover==='cwd'&&<div className="popover cwd-popover" data-popover><label>本机工作目录<input value={cwd} disabled={!!selected} placeholder="D:\Code" onChange={e=>setCwd(e.target.value)}/></label><small>{selected?'当前聊天的工作目录':'新聊天将在这个目录中工作'}</small></div>}</div><div className="composer" onDragOver={e=>e.preventDefault()} onDrop={e=>{e.preventDefault();const files=[...e.dataTransfer.files];report(()=>onFiles(files));}}>{attachments.length>0&&<div className="attachments">{attachments.map((f,i)=><span key={i}><Icon name="paperclip" size={14}/>{f.name}<button aria-label={'移除 '+f.name} onClick={()=>setAttachments(prev=>prev.filter((_,j)=>j!==i))}><Icon name="close" size={12}/></button></span>)}</div>}
-    <div className="composer-input"><textarea ref={inputRef} aria-label="消息" aria-describedby={prediction?.text?'prediction-suggestion':undefined} placeholder={prediction?.text?'':activeTurn?'追加指令…':'随心输入'} value={draft} rows={2} onChange={e=>{suspendPrediction();setDraft(e.target.value);}} onCompositionStart={()=>{suspendPrediction();setComposing(true);}} onCompositionEnd={()=>setComposing(false)} onKeyDown={e=>{
+    {slash.panel}<div className="composer-input"><textarea {...slash.props} ref={inputRef} aria-label="消息" aria-describedby={prediction?.text?'prediction-suggestion':undefined} placeholder={prediction?.text?'':activeTurn?'追加指令…':'随心输入，键入 / 查看命令'} value={draft} rows={2} onChange={e=>{suspendPrediction();setCommandResult(null);setDraft(e.target.value);}} onCompositionStart={()=>{suspendPrediction();setComposing(true);}} onCompositionEnd={()=>setComposing(false)} onKeyDown={e=>{
      if(e.nativeEvent.isComposing||composing||e.keyCode===229)return;
+     if(slash.onKeyDown(e))return;
      if(e.key==='Tab'&&!e.shiftKey&&prediction?.phase==='suggestion'){e.preventDefault();void acceptPrediction();return;}
      if(e.key==='Escape'&&prediction){e.preventDefault();predictionRef.current.dismiss();return;}
-     if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();void send();}
+     if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();submit();}
     }} onPaste={e=>{const files=[...e.clipboardData.files];if(files.length){e.preventDefault();report(()=>onFiles(files));}}}/>{!draft&&prediction?.phase==='suggestion'&&<div id="prediction-suggestion" className="prediction-ghost">{prediction.text}</div>}</div>
     {!draft&&prediction&&['pending','suggestion','error'].includes(prediction.phase)&&<div className="prediction-actions" aria-live="polite">{prediction.phase==='suggestion'?<><span>下一条提示词</span><button className="prediction-accept" disabled={prediction.accepting} onClick={()=>void acceptPrediction()}>采用 <kbd>Tab</kbd></button><button aria-label="关闭提示词建议" title="Esc 关闭" onClick={()=>predictionRef.current.dismiss()}><Icon name="close" size={14}/></button></>:prediction.phase==='pending'?<><span>正在预测下一条提示词…</span><button aria-label="取消提示词预测" onClick={()=>predictionRef.current.dismiss()}><Icon name="close" size={14}/></button></>:<><span>{prediction.error?.message}</span><button aria-label="关闭预测提示" onClick={()=>predictionRef.current.dismiss()}><Icon name="close" size={14}/></button></>}</div>}
-    <div className="composer-toolbar"><div className="composer-left"><input ref={uploadRef} type="file" multiple hidden onChange={e=>{const files=[...e.target.files];report(()=>onFiles(files));e.target.value='';}}/><button title="上传文件并加入聊天（最大 64 MB）" aria-label="添加附件" disabled={attaching||sending||!connection.online} onClick={()=>uploadRef.current.click()}><Icon name="plus" size={21}/></button><div className="menu-anchor" data-popover><button className="mode-button" aria-label={mode==='plan'?'计划模式':'Codex 模式'} onClick={()=>setPopover(popover==='mode'?null:'mode')}><Icon name={mode==='plan'?'new':'shield'} size={17}/><span>{mode==='plan'?'计划':'Codex'}</span><Icon name="down" size={12}/></button>{popover==='mode'&&<div className="popover mode-menu">{[['default','Codex','执行任务并完成修改'],['plan','计划','先讨论并制定计划']].map(([id,name,desc])=><button className={mode===id?'chosen':''} key={id} onClick={()=>{setMode(id);setPopover(null);}}><span><strong>{name}</strong><small>{desc}</small></span>{mode===id&&<Icon name="check" size={16}/>}</button>)}</div>}</div></div><div className="composer-right"><div className="menu-anchor" data-popover><button className="model-button" title={modelLabel(model,models)} onClick={()=>setPopover(popover==='model'?null:'model')}><span>{modelLabel(model,models)}</span><span className="effort-label">{effortLabels[effort]||effort}</span>{tier!=='default'&&<Icon name="bolt" size={14}/>}<Icon name="down" size={12}/></button>{popover==='model'&&<div className="popover model-menu"><ModelOptions models={models} model={model} onChoose={chooseModel}/><div className="menu-divider"/><div className="menu-label">思考强度</div><div className="segmented">{efforts.map(e=><button key={e.reasoningEffort} className={effort===e.reasoningEffort?'chosen':''} onClick={()=>setEffort(e.reasoningEffort)} title={e.description}>{effortLabels[e.reasoningEffort]||e.reasoningEffort}</button>)}</div><div className="menu-label">速度</div><div className="speed-options">{tiers.map(t=><button key={t.id} className={tier===t.id?'chosen':''} onClick={()=>setTier(t.id)}><Icon name={t.id==='default'?'chat':'bolt'} size={15}/>{tierLabels[t.id]||t.name}{tier===t.id&&<Icon name="check" size={14}/>}</button>)}</div></div>}</div>{activeTurn&&!draft.trim()&&!attachments.length?<button className="send-button stop-button" title="停止" aria-label="停止" onClick={()=>report(()=>call('turn/interrupt',{threadId:selected.id,turnId:activeTurn}))}><Icon name="stop" size={17}/></button>:<button className="send-button" title={activeTurn?'追加指令':'发送'} aria-label={activeTurn?'追加指令':'发送'} disabled={sending||attaching||!connection.online||(!draft.trim()&&!attachments.length)} onClick={()=>void send()}><Icon name="arrow" size={20}/></button>}</div></div></div></div><div className="composer-footer"><span><Icon name="shield" size={12}/>本机权限</span>{usage&&<span title={JSON.stringify(usage)}>上下文 {Math.round((usage.last?.totalTokens||usage.total?.totalTokens||0)/1000)}k{usage.modelContextWindow?' / '+Math.round(usage.modelContextWindow/1000)+'k':''}</span>}<span>Enter 发送 · Shift Enter 换行</span></div></div>
+    <div className="composer-toolbar"><div className="composer-left"><input ref={uploadRef} type="file" multiple hidden onChange={e=>{const files=[...e.target.files];report(()=>onFiles(files));e.target.value='';}}/><button title="上传文件并加入聊天（最大 64 MB）" aria-label="添加附件" disabled={attaching||sending||!connection.online} onClick={()=>uploadRef.current.click()}><Icon name="plus" size={21}/></button><div className="menu-anchor" data-popover><button className="mode-button" aria-label={mode==='plan'?'计划模式':'Codex 模式'} onClick={()=>setPopover(popover==='mode'?null:'mode')}><Icon name={mode==='plan'?'new':'shield'} size={17}/><span>{mode==='plan'?'计划':'Codex'}</span><Icon name="down" size={12}/></button>{popover==='mode'&&<div className="popover mode-menu">{[['default','Codex','执行任务并完成修改'],['plan','计划','先讨论并制定计划']].map(([id,name,desc])=><button className={mode===id?'chosen':''} key={id} onClick={()=>{setMode(id);setPopover(null);}}><span><strong>{name}</strong><small>{desc}</small></span>{mode===id&&<Icon name="check" size={16}/>}</button>)}</div>}</div></div><div className="composer-right"><div className="menu-anchor" data-popover><button className="model-button" title={modelLabel(model,models)} onClick={()=>setPopover(popover==='model'?null:'model')}><span>{modelLabel(model,models)}</span><span className="effort-label">{effortLabels[effort]||effort}</span>{tier!=='default'&&<Icon name="bolt" size={14}/>}<Icon name="down" size={12}/></button>{popover==='model'&&<div className="popover model-menu"><ModelOptions models={models} model={model} onChoose={chooseModel}/><div className="menu-divider"/><div className="menu-label">思考强度</div><div className="segmented">{efforts.map(e=><button key={e.reasoningEffort} className={effort===e.reasoningEffort?'chosen':''} onClick={()=>setEffort(e.reasoningEffort)} title={e.description}>{effortLabels[e.reasoningEffort]||e.reasoningEffort}</button>)}</div><div className="menu-label">速度</div><div className="speed-options">{tiers.map(t=><button key={t.id} className={tier===t.id?'chosen':''} onClick={()=>setTier(t.id)}><Icon name={t.id==='default'?'chat':'bolt'} size={15}/>{tierLabels[t.id]||t.name}{tier===t.id&&<Icon name="check" size={14}/>}</button>)}</div></div>}</div>{activeTurn&&!draft.trim()&&!attachments.length?<button className="send-button stop-button" title="停止" aria-label="停止" onClick={()=>report(()=>call('turn/interrupt',{threadId:selected.id,turnId:activeTurn}))}><Icon name="stop" size={17}/></button>:<button className="send-button" title={activeTurn?'追加指令':'发送'} aria-label={activeTurn?'追加指令':'发送'} disabled={sending||attaching||!connection.online||(!draft.trim()&&!attachments.length)} onMouseDown={e=>e.preventDefault()} onClick={submit}><Icon name="arrow" size={20}/></button>}</div></div></div></div><div className="composer-footer"><span><Icon name="shield" size={12}/>本机权限</span>{usage&&<span title={JSON.stringify(usage)}>上下文 {Math.round((usage.last?.totalTokens||usage.total?.totalTokens||0)/1000)}k{usage.modelContextWindow?' / '+Math.round(usage.modelContextWindow/1000)+'k':''}</span>}<span>Enter 发送 · Shift Enter 换行</span></div></div>
   </main>}
   {projectAction&&<ProjectDialog action={projectAction} projects={projects} online={connection.online} onSave={saveProject} onClose={()=>setProjectAction(null)}/>}
   <DesktopScreenshot ref={screenshotRef} open={screenshotOpen} onClose={()=>setScreenshotOpen(false)} onBusy={setScreenshotBusy} call={call} capability={boot?.desktopScreenshot} online={connection.online}/>

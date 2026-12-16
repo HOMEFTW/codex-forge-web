@@ -54,7 +54,7 @@ export function messageBlocks(text = '') {
   const visual=/^\s*\uE200visualize\uE202([^\uE201]+)\uE201\s*$/.exec(line);
   if(visual){try{const value=visual[1].startsWith('{')?JSON.parse(visual[1]):{path:visual[1]};if(typeof value.path==='string'&&localReference(value.path)){flush();blocks.push({type:'visualization',path:value.path,title:typeof value.title==='string'?value.title:undefined,wide:value.mode==='wide'||value.wide===true});continue;}}catch{}}
   const directive=/^\s*::([\w-]+)\{(.*)\}\s*$/.exec(line);
-  if(directive){const attributes={};for(const m of directive[2].matchAll(/(\w+)="((?:\\.|[^"\\])*)"/g)){try{attributes[m[1]]=JSON.parse('"'+m[2]+'"');}catch{attributes[m[1]]=m[2];}}flush();blocks.push({type:'directive',name:directive[1],attributes,raw:line});continue;}
+  if(directive&&directive[1]!=='codex-file-citation'){const attributes={};for(const m of directive[2].matchAll(/(\w+)="((?:\\.|[^"\\])*)"/g)){try{attributes[m[1]]=JSON.parse('"'+m[2]+'"');}catch{attributes[m[1]]=m[2];}}flush();blocks.push({type:'directive',name:directive[1],attributes,raw:line});continue;}
   plain.push(line);
  }
  flush();if(fence)blocks.push({type:'code',language:info.split(/\s/)[0].toLowerCase(),text:code.join('\n'),complete:false});

@@ -54,6 +54,17 @@ test('real native app-server round trip through relay and plugin preserves histo
  h.native.humanRequest({id:'approval-native',method:'item/tool/requestUserInput',params:{threadId,turnId,questions:[{id:'answer',header:'选项',question:'请选择',options:[{label:'继续',description:'继续任务'}]}]}});
  const pendingApproval=await call('pending');const approval=pendingApproval.requests[0];assert(approval);assert.equal((await call('respond',{requestId:approval.id,threadId,result:{answers:{answer:{answers:['继续']}}}})).accepted,true);
  assert.equal((await call('pending')).requests.length,0);
+ // Exercise slash routes through the same connector as the browser, using the isolated provider.
+ const skills=await call('skills/list',{cwds:[h.root]});
+ assert(Array.isArray(skills.data[0].skills));
+ const mcp=await call('mcpServerStatus/list',{threadId,detail:'toolsAndAuthOnly',limit:50});
+ assert(Array.isArray(mcp.data));assert(mcp.data.every(server=>!server.tools&&!server.httpUrl));
+ const goal=await call('thread/goal/set',{threadId,objective:'验证项目',origin:'user'});
+ assert.equal(goal.goal.objective,'验证项目');
+ const review=await call('review/start',{threadId,target:{type:'custom',instructions:'审查项目'}});
+ assert(review.turn.id);
+ const other=await call('thread/start',{cwd:h.root,model:'gpt-6.2-sol'});
+ await call('thread/compact/start',{threadId:other.thread.id});
  await assert.rejects(call('command/exec',{command:'whoami'}),/不支持/);
  ws.close();
 });

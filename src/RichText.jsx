@@ -1,10 +1,37 @@
 import React,{useEffect,useMemo,useRef,useState} from 'react';
+import {fileCitations,fileName,uploadLinks} from '../shared/file-references.cjs';
 import MarkdownIt from 'markdown-it';
 import hljs from 'highlight.js/lib/common';
 import InteractivePreview from './InteractivePreview.jsx';
 import {diffLines,imageUrl,localReference,messageBlocks,safeUrl} from './render-data.js';
 
 const md=new MarkdownIt({html:false,linkify:true,breaks:true});
+// Inline parsing keeps code spans, fenced examples and surrounding Markdown intact.
+md.inline.ruler.before('text','file-citation',(state,silent)=>{
+ if(state.src[state.pos]!==':'||!/^::?codex-file-citation\{/.test(state.src.slice(state.pos,state.pos+23)))return false;
+ const match=fileCitations(state.src.slice(state.pos))[0];
+ if(!match||match.index!==0)return false;
+ if(!silent)state.push('file_citation','',0).meta=match;
+ state.pos+=match.raw.length;
+ return true;
+});
+md.renderer.rules.file_citation=(tokens,i,options,env)=>{
+ const ref=tokens[i].meta.reference,index=env.citations.push(ref)-1;
+ return '<button type="button" class="chat-file" data-citation="'+index+'" title="下载引用文件">'+md.utils.escapeHtml(fileName(ref))+'</button>';
+};
+
+export function UserText({text,onFile,pending}) {
+ const [error,setError]=useState('');
+ const parts=[];let at=0;
+ for(const {index,raw,reference,label} of uploadLinks(text)){
+  parts.push(text.slice(at,index),<button key={index} type="button" className="chat-file" disabled={pending||!onFile} title="下载附件" onClick={async()=>{
+   setError('');try{await onFile(reference);}catch(e){setError(e.message);}
+  }}>{label||fileName(reference)}</button>);
+  at=index+raw.length;
+ }
+ return <>{parts}{text.slice(at)}{error&&<span role="alert" className="error-text">{error}</span>}</>;
+}
+
 md.core.ruler.after('inline','task-checkboxes',state=>{
  for(let i=2;i<state.tokens.length;i++){
   const token=state.tokens[i],first=token.children?.[0];
@@ -78,8 +105,8 @@ function Markdown({text,onFile,sources=[]}) {
  const [error,setError]=useState('');
  // Citation identifiers are labels only unless the host supplied an actual source URL.
  const content=text.replace(/\uE200cite\uE202([^\uE201]+)\uE201/g,(_,ids)=>ids.split('\uE202').map(id=>{const source=sources.find(s=>s.ref===id);return source?`[${source.title.replace(/[\[\]]/g,'')}](${encodeURI(source.url)})`:`〔来源 ${id}〕`;}).join(' '));
- const html=useMemo(()=>md.render(content),[content]);
- return <><div className="markdown" onClick={async e=>{const target=e.target.closest('[data-reference],a');if(!target||!onFile)return;const ref=target.dataset.reference||target.getAttribute('href');if(!localReference(ref))return;e.preventDefault();const refs=[...text.matchAll(/\]\((?:<([^>]+)>|([^\s)]+))(?:\s+"[^"]*")?\)/g)].map(m=>m[1]||m[2]);const original=refs.find(x=>{try{return decodeURIComponent(x)===decodeURIComponent(ref);}catch{return x===ref;}})||ref;try{await onFile(original);}catch(error){setError(error.message);}}} dangerouslySetInnerHTML={{__html:html}}/>{error&&<p className="error-text">{error}</p>}</>;
+ const {html,citations}=useMemo(()=>{const citations=[];return {html:md.render(content,{citations}),citations};},[content]);
+ return <><div className="markdown" onClick={async e=>{const target=e.target.closest('[data-citation],[data-reference],a');if(!target||!onFile)return;if(target.dataset.citation!=null){setError('');try{await onFile(citations[Number(target.dataset.citation)]);}catch(err){setError(err.message);}return;}const ref=target.dataset.reference||target.getAttribute('href');if(!localReference(ref))return;e.preventDefault();const refs=[...text.matchAll(/\]\((?:<([^>]+)>|([^\s)]+))(?:\s+"[^"]*")?\)/g)].map(m=>m[1]||m[2]);const original=refs.find(x=>{try{return decodeURIComponent(x)===decodeURIComponent(ref);}catch{return x===ref;}})||ref;try{await onFile(original);}catch(error){setError(error.message);}}} dangerouslySetInnerHTML={{__html:html}}/>{error&&<p className="error-text">{error}</p>}</>;
 }
 
 export default function RichText({text='',onFile,onOpenThread,sources}) {

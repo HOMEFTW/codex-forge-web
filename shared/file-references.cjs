@@ -1,10 +1,38 @@
 'use strict';
+// Match complete native file citations only. Keep the original path for item-scoped reads.
+function fileCitations(text) {
+  const matches=[];
+  for(const m of text.matchAll(/::?codex-file-citation\{((?:\w+="(?:\\.|[^"\\\n])*"\s*)+)\}/g)){
+    const attr=/(?:^|\s)path="((?:\\.|[^"\\])*)"/.exec(m[1]);
+    if(!attr)continue;
+    let reference=attr[1];
+    if(reference.includes('\\\\'))try{reference=JSON.parse('"'+reference+'"');}catch{continue;}
+    if(!/^(?:[a-z]:[\\/]|\/(?!\/))/i.test(reference))continue;
+    matches.push({index:m.index,raw:m[0],reference});
+  }
+  return matches;
+}
+function fileName(ref) {
+  const name=ref.split(/[\\/]/).at(-1);
+  try{return decodeURIComponent(name);}catch{return name;}
+}
+function uploadLinks(text) {
+  const matches=[];
+  for(const m of text.matchAll(/本机文件[：:]\s*\[((?:\\.|[^\]\\\n])*)\]\((?:<([^>\n]+)>|([^\s)]+))\)/g)){
+    const reference=m[2]||m[3];
+    if(/^(?:[a-z]:[\\/]|\/(?!\/))/i.test(reference))
+      matches.push({index:m.index,raw:m[0],reference,label:m[1].replace(/\\([\[\]\\])/g,'$1')});
+  }
+  return matches;
+}
 function references(item) {
   const refs=[];
-  for(const c of item.content||[])if(c.type==='localImage'&&c.path)refs.push(c.path);
+  const content=Array.isArray(item.content)?item.content:[];
+  for(const c of content)if(c.type==='localImage'&&c.path)refs.push(c.path);
   if(item.type==='imageView'&&item.path)refs.push(item.path);
   if(item.type==='imageGeneration'&&item.savedPath)refs.push(item.savedPath);
-  const text=item.text||item.content?.filter(c=>c.type==='text').map(c=>c.text).join('\n')||'';
+  const text=item.text||(typeof item.content==='string'?item.content:content.filter(c=>['text','input_text','inputText'].includes(c.type)).map(c=>c.text).join('\n'));
+  for(const {reference} of fileCitations(text))refs.push(reference);
   for(const match of text.matchAll(/\]\((?:<([^>]+)>|([^\s)]+))(?:\s+"[^"]*")?\)/g))refs.push(match[1]||match[2]);
   for(const match of text.matchAll(/\uE200visualize\uE202([^\uE201]+)\uE201/g)){
     try{const value=match[1].startsWith('{')?JSON.parse(match[1]):{path:match[1]};if(typeof value.path==='string'&&/\.html$/i.test(value.path))refs.push(value.path);}catch{}
@@ -18,4 +46,4 @@ function references(item) {
   }
   return refs;
 }
-module.exports={references};
+module.exports={references,fileCitations,fileName,uploadLinks};

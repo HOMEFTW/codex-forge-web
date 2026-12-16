@@ -150,3 +150,21 @@ test('agent history uses model catalog source labels and never shows the invocat
  const html=render(Item,{models:[{id,model:id,displayName:'工作 · 上海 · gpt-6.2-sol',modelSource:{id:'a'.repeat(24),name:'工作 · 上海',model:'gpt-6.2-sol'}}],item:{id:'agent-model',type:'collabAgentToolCall',tool:'spawnAgent',status:'completed',receiverThreadIds:['B'],agentsStates:{B:{status:'completed'}},model:id}});
  assert.match(html,/工作 · 上海 · gpt-6.2-sol/);assert.doesNotMatch(html,/forge-source\//);
 });
+
+test('native file citations and transfer links display compact filenames without leaking local paths',()=>{
+ const ref='C:/Users/demo/.codex/forge-web/transfers/abcd/files/HL-T 03 中文.pdf';
+ for(const prefix of [':','::']){
+  const tag=prefix+'codex-file-citation{path="'+ref+'" purpose="source"}';
+  const html=render(RichText,{text:'**来源** '+tag+' 和 '+tag});
+  assert.equal(html.match(/HL-T 03 中文.pdf/g)?.length,2);
+  assert.match(html,/<strong>来源/);assert.doesNotMatch(html,/codex-file-citation|Users|transfers/);
+  assert.match(render(RichText,{text:tag}),/data-citation="0"/);
+  assert.match(render(RichText,{text:'`'+tag+'`'}),/codex-file-citation/);
+ }
+ const item={type:'userMessage',content:[{type:'text',text:'请看这两份资料 <a>'},...['图纸 [1].pdf','图纸二.pdf'].map(name=>({type:'text',text:'本机文件：['+name.replace(/[\[\]]/g,'\\$&')+'](<'+encodeURI(ref)+'>)'}))]};
+ const html=render(Item,{item});
+ assert.match(html,/请看这两份资料 &lt;a&gt;/);
+ assert.match(html,/图纸 \[1\].pdf/);assert.match(html,/图纸二.pdf/);
+ assert.doesNotMatch(html,/Users|transfers|%E|本机文件/);
+ assert.match(render(Item,{item:{type:'userMessage',text:'普通的 [文字](https://example.org)'}}),/\[文字\]/);
+});

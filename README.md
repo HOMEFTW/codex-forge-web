@@ -2,13 +2,24 @@
 
 在手机上看到家里电脑的 Codex 正在等审批，打开网页就能查看命令、确认请求，再接着聊。聊天记录、模型调用和文件操作都由正在运行的 [Codex Forge 桌面端](https://github.com/HOMEFTW/codex-forge) 管理。
 
-**[下载 Web 0.10.8 部署包](https://github.com/HOMEFTW/codex-forge-web/releases/download/v0.10.8/Codex-Forge-Web-0.10.8.zip)** · [部署指南](docs/DEPLOYMENT.md) · [更新已有服务](docs/DEPLOYMENT.md#更新网页和中转) · [下载桌面端](https://github.com/HOMEFTW/codex-forge/releases/latest)
+**[下载 Web 0.10.11 部署包](https://github.com/HOMEFTW/codex-forge-web/releases/download/v0.10.11/Codex-Forge-Web-0.10.11.zip)** · [部署指南](docs/DEPLOYMENT.md) · [更新已有服务](docs/DEPLOYMENT.md#更新网页和中转) · [下载桌面端](https://github.com/HOMEFTW/codex-forge/releases/latest)
 
 ```text
 手机或电脑浏览器  ── HTTPS / WSS ──►  自己的中转服务器  ◄── WSS ──  Windows 上的 Forge
 ```
 
 桌面主动连接中转，通常无需在家用路由器上开端口。每个中转连接一台桌面，所有登录的浏览器共享这台电脑的聊天和权限。**请使用自己信任的服务器，并像保管远程桌面密码一样保管访问口令。**
+
+## 聊天命令与文件
+
+在消息开头输入 `/`，按命令名或中文说明搜索。使用方向键选择，Enter 或 Tab 确认，Esc 收起。在手机上可直接点选。可用命令随桌面端、模型和当前聊天状态变化。
+
+- 用 `/model` 切换模型，`/reasoning` 选择思考强度，`/plan` 切换计划模式。
+- 用 `/goal 整理项目文档` 设置目标并开始工作，`/review` 选择代码审查，`/compact` 压缩当前上下文。
+- 用 `/skills` 选择工作区技能，`/status` 查看当前会话，`/mcp` 查看服务和工具数量。
+- 上传的附件和回复引用的本机文件会显示为文件名。点按文件名后，桌面会核对原始消息的引用并传回文件。
+
+新命令和文件引用下载需要配套更新 Forge 桌面端及内置网页聊天插件。
 
 ## 部署教程
 
@@ -19,7 +30,7 @@
 | 已经配对，准备升级 | [更新网页和中转](docs/DEPLOYMENT.md#更新网页和中转)，保留设备令牌与当前口令。桌面端通过 Forge 单独升级 |
 | 网页能打开，收不到消息 | 先检查页面是否显示「本机已连接」，再看[常见问题](#常见问题) |
 
-Web 与桌面分别发布。Web 0.10.8 可搭配包含项目管理功能的 Forge 0.10.8 及后续兼容的 API 8 桌面版。模型目录、插件和审批能力由连接的桌面提供。
+Web 与桌面分别发布。建议将 Web 和 Forge 桌面端一起升级到 0.10.11。模型目录、插件和审批能力由连接的桌面提供。
 
 ### 配对桌面
 
