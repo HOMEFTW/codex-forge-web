@@ -4,7 +4,7 @@ const { AsyncResource } = require('node:async_hooks');
 const { WebSocket } = require('ws');
 const {readAttachment}=require('./attachments.cjs');
 const {createTransfers,capability}=require('./transfers.cjs');
-const CALLS = new Set(['model/list','project/list','project/create','project/delete','thread/metadata/update','thread/list','thread/read','thread/turns/list','thread/items/list','thread/items/read','thread/start','thread/resume','thread/fork','thread/compact/start','thread/goal/set','review/start','skills/list','mcpServerStatus/list','account/rateLimits/read','thread/name/set','thread/archive','thread/unarchive','turn/start','turn/steer','turn/interrupt']);
+const CALLS = new Set(['model/list','project/list','project/create','project/delete','thread/metadata/update','thread/list','thread/read','thread/turns/list','thread/items/list','thread/items/read','thread/start','thread/settings/update','thread/resume','thread/fork','thread/compact/start','thread/goal/set','review/start','skills/list','mcpServerStatus/list','account/rateLimits/read','thread/name/set','thread/archive','thread/unarchive','turn/start','turn/steer','turn/interrupt']);
 const errorValue = error => ({ code: String(error?.code || 'REQUEST_FAILED'), message: String(error?.message || error).slice(0, 1500) });
 const definiteApprovalError = new Set(['INVALID_ARGUMENT','PERMISSION_DENIED','STALE_REQUEST','APPROVAL_SNAPSHOT_UNAVAILABLE','METHOD_NOT_FOUND','CAPABILITY_UNAVAILABLE']);
 const unknownApproval = () => ({error:{code:'APPROVAL_OUTCOME_UNKNOWN',message:'审批结果待确认，请在桌面端核对',uncertain:true}});

@@ -6,6 +6,7 @@ import {mergeItems,applyEvent,loadHistoryPage,loadThreadSession,getThreadUsage,u
 import {loadThreadPage} from './thread-list.js';
 import {ThreadActivity} from './thread-activity.js';
 import {ProjectList,ProjectDialog,projectPath,threadProject} from './Projects.jsx';
+import {approvalTitle,reviewerOf} from './approval-mode.js';
 import Approval,{ApprovalAvailability} from './Approval.jsx';
 import PasswordSettings from './PasswordSettings.jsx';
 import FileTransfer from './FileTransfer.jsx';
@@ -46,6 +47,9 @@ function App() {
  const [approvalSyncError,setApprovalSyncError]=useState(''),[approvalOutcomes,setApprovalOutcomes]=useState({});
  const approvalScope=useRef({epoch:null,revision:0,read:0,sequence:0});
  const approvalSubmissions=useRef(new Set());
+ const [reviewer,setReviewer]=useState(''),[changingReviewer,setChangingReviewer]=useState(false);
+ const tabTitle=approvalTitle(approvals,approvalOutcomes,auth&&connection.online);
+ useEffect(()=>{document.title=tabTitle;return ()=>{document.title='Codex';};},[tabTitle]);
  const transferRef=useRef(),screenshotRef=useRef();
  const [screenshotOpen,setScreenshotOpen]=useState(false),[screenshotBusy,setScreenshotBusy]=useState(false);
  useEffect(()=>{if(!auth){setScreenshotOpen(false);setScreenshotBusy(false);}},[auth]);
@@ -185,6 +189,10 @@ function App() {
     report(()=>initializeRef.current());return;
    }
    const event=message.event;if(!event)return;const p=event.params||{};
+   if(event.method==='thread/settings/updated'&&p.threadId===selectedRef.current?.id){
+    const next=reviewerOf(p.threadSettings);
+    if(next)setReviewer(next);
+   }
    if(event.method==='project/changed'){
     if(p.changeType==='deleted'){
      setProject(prev=>prev?.id===p.projectId?null:prev);
@@ -244,9 +252,10 @@ function App() {
  const selectThread=async (thread,clear=false)=>{
    suspendPrediction();
    saveDraft(clear);restoreDraft(thread.id);
-   const version=++selectionVersion.current;selectedRef.current=thread;setSelected(thread);setItems([]);setHistoryCursor(null);setUsage(getThreadUsage(usageByThread.current,thread.id));setActiveTurn(null);setLoading(true);setError('');autoScroll.current=true;
+   const version=++selectionVersion.current;selectedRef.current=thread;setSelected(thread);setReviewer('');setItems([]);setHistoryCursor(null);setUsage(getThreadUsage(usageByThread.current,thread.id));setActiveTurn(null);setLoading(true);setError('');autoScroll.current=true;
    if(innerWidth<760)setSidebar(false);
    try{const resume=await loadThreadSession(call,thread);if(version!==selectionVersion.current)return;
+    setReviewer(reviewerOf(resume));
     const detail=resume.thread||thread;selectedRef.current={...thread,...detail};setSelected(selectedRef.current);setCwd(resume.cwd||detail.cwd||thread.cwd||'');setModel(resume.model||model);setEffort(resume.reasoningEffort||effort);setTier(resume.serviceTier||'default');
     void reloadPending();
     await Promise.all([reloadActiveTurn(thread.id),reloadHistory(thread.id)]);
@@ -261,8 +270,10 @@ function App() {
  const ensureThread=async()=>{
   if(selectedRef.current)return selectedRef.current;
   const version=selectionVersion.current;
-  const {thread}=await call('thread/start',{cwd:cwd||null,model:model||null,serviceTier:tier==='default'?null:tier,...(project?.id?{projectId:project.id}:{})});
+  const created=await call('thread/start',{cwd:cwd||null,model:model||null,serviceTier:tier==='default'?null:tier,...(project?.id?{projectId:project.id}:{})});
   if(version!==selectionVersion.current)throw Error('聊天已切换，操作已取消');
+  const {thread}=created;
+  setReviewer(reviewerOf(created));
   selectedRef.current=thread;setSelected(thread);++selectionVersion.current;
   return thread;
  };
@@ -304,6 +315,16 @@ function App() {
   const a=document.createElement('a');a.href=url;a.download=result.name;a.click();setTimeout(()=>URL.revokeObjectURL(url),60000);
  };
  const readItem=async item=>{const r=await call('thread/items/read',{threadId:selectedRef.current.id,turnId:item.turnId,itemIds:[item.id]});const entry=r.data?.find(e=>e.item.id===item.id);if(!entry)throw Error('未找到这条历史内容');return {...entry.item,turnId:entry.turnId,outputDeferred:false};};
+ const changeReviewer=async next=>{
+  const threadId=selected?.id,version=selectionVersion.current;
+  if(!threadId||changingReviewer||next===reviewer)return;
+  setChangingReviewer(true);
+  try{
+   await call('thread/settings/update',{threadId,approvalsReviewer:next});
+   if(version===selectionVersion.current)setReviewer(next);
+  }catch(e){if(version===selectionVersion.current)setError('切换审批模式失败，'+e.message);}
+  finally{setChangingReviewer(false);}
+ };
  const respond=async params=>{
   const scope=approvalScope.current;
   const pending=approvalSubmissions.current;
@@ -455,7 +476,17 @@ function App() {
      if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();submit();}
     }} onPaste={e=>{const files=[...e.clipboardData.files];if(files.length){e.preventDefault();report(()=>onFiles(files));}}}/>{!draft&&prediction?.phase==='suggestion'&&<div id="prediction-suggestion" className="prediction-ghost">{prediction.text}</div>}</div>
     {!draft&&prediction&&['pending','suggestion','error'].includes(prediction.phase)&&<div className="prediction-actions" aria-live="polite">{prediction.phase==='suggestion'?<><span>下一条提示词</span><button className="prediction-accept" disabled={prediction.accepting} onClick={()=>void acceptPrediction()}>采用 <kbd>Tab</kbd></button><button aria-label="关闭提示词建议" title="Esc 关闭" onClick={()=>predictionRef.current.dismiss()}><Icon name="close" size={14}/></button></>:prediction.phase==='pending'?<><span>正在预测下一条提示词…</span><button aria-label="取消提示词预测" onClick={()=>predictionRef.current.dismiss()}><Icon name="close" size={14}/></button></>:<><span>{prediction.error?.message}</span><button aria-label="关闭预测提示" onClick={()=>predictionRef.current.dismiss()}><Icon name="close" size={14}/></button></>}</div>}
-    <div className="composer-toolbar"><div className="composer-left"><input ref={uploadRef} type="file" multiple hidden onChange={e=>{const files=[...e.target.files];report(()=>onFiles(files));e.target.value='';}}/><button title="上传文件并加入聊天（最大 64 MB）" aria-label="添加附件" disabled={attaching||sending||!connection.online} onClick={()=>uploadRef.current.click()}><Icon name="plus" size={21}/></button><div className="menu-anchor" data-popover><button className="mode-button" aria-label={mode==='plan'?'计划模式':'Codex 模式'} onClick={()=>setPopover(popover==='mode'?null:'mode')}><Icon name={mode==='plan'?'new':'shield'} size={17}/><span>{mode==='plan'?'计划':'Codex'}</span><Icon name="down" size={12}/></button>{popover==='mode'&&<div className="popover mode-menu">{[['default','Codex','执行任务并完成修改'],['plan','计划','先讨论并制定计划']].map(([id,name,desc])=><button className={mode===id?'chosen':''} key={id} onClick={()=>{setMode(id);setPopover(null);}}><span><strong>{name}</strong><small>{desc}</small></span>{mode===id&&<Icon name="check" size={16}/>}</button>)}</div>}</div></div><div className="composer-right"><div className="menu-anchor" data-popover><button className="model-button" title={modelLabel(model,models)} onClick={()=>setPopover(popover==='model'?null:'model')}><span>{modelLabel(model,models)}</span><span className="effort-label">{effortLabels[effort]||effort}</span>{tier!=='default'&&<Icon name="bolt" size={14}/>}<Icon name="down" size={12}/></button>{popover==='model'&&<div className="popover model-menu"><ModelOptions models={models} model={model} onChoose={chooseModel}/><div className="menu-divider"/><div className="menu-label">思考强度</div><div className="segmented">{efforts.map(e=><button key={e.reasoningEffort} className={effort===e.reasoningEffort?'chosen':''} onClick={()=>setEffort(e.reasoningEffort)} title={e.description}>{effortLabels[e.reasoningEffort]||e.reasoningEffort}</button>)}</div><div className="menu-label">速度</div><div className="speed-options">{tiers.map(t=><button key={t.id} className={tier===t.id?'chosen':''} onClick={()=>setTier(t.id)}><Icon name={t.id==='default'?'chat':'bolt'} size={15}/>{tierLabels[t.id]||t.name}{tier===t.id&&<Icon name="check" size={14}/>}</button>)}</div></div>}</div>{activeTurn&&!draft.trim()&&!attachments.length?<button className="send-button stop-button" title="停止" aria-label="停止" onClick={()=>report(()=>call('turn/interrupt',{threadId:selected.id,turnId:activeTurn}))}><Icon name="stop" size={17}/></button>:<button className="send-button" title={activeTurn?'追加指令':'发送'} aria-label={activeTurn?'追加指令':'发送'} disabled={sending||attaching||!connection.online||(!draft.trim()&&!attachments.length)} onMouseDown={e=>e.preventDefault()} onClick={submit}><Icon name="arrow" size={20}/></button>}</div></div></div></div><div className="composer-footer"><span><Icon name="shield" size={12}/>本机权限</span>{usage&&<span title={JSON.stringify(usage)}>上下文 {Math.round((usage.last?.totalTokens||usage.total?.totalTokens||0)/1000)}k{usage.modelContextWindow?' / '+Math.round(usage.modelContextWindow/1000)+'k':''}</span>}<span>Enter 发送 · Shift Enter 换行</span></div></div>
+    <div className="composer-toolbar"><div className="composer-left"><input ref={uploadRef} type="file" multiple hidden onChange={e=>{const files=[...e.target.files];report(()=>onFiles(files));e.target.value='';}}/><button title="上传文件并加入聊天（最大 64 MB）" aria-label="添加附件" disabled={attaching||sending||!connection.online} onClick={()=>uploadRef.current.click()}><Icon name="plus" size={21}/></button><div className="menu-anchor" data-popover><button className="mode-button" aria-label={mode==='plan'?'计划模式':'Codex 模式'} onClick={()=>setPopover(popover==='mode'?null:'mode')}><Icon name={mode==='plan'?'new':'shield'} size={17}/><span>{mode==='plan'?'计划':'Codex'}</span><Icon name="down" size={12}/></button>{popover==='mode'&&<div className="popover mode-menu">{[['default','Codex','执行任务并完成修改'],['plan','计划','先讨论并制定计划']].map(([id,name,desc])=><button className={mode===id?'chosen':''} key={id} onClick={()=>{setMode(id);setPopover(null);}}><span><strong>{name}</strong><small>{desc}</small></span>{mode===id&&<Icon name="check" size={16}/>}</button>)}</div>}</div></div><div className="composer-right"><div className="menu-anchor" data-popover><button className="model-button" title={modelLabel(model,models)} onClick={()=>setPopover(popover==='model'?null:'model')}><span>{modelLabel(model,models)}</span><span className="effort-label">{effortLabels[effort]||effort}</span>{tier!=='default'&&<Icon name="bolt" size={14}/>}<Icon name="down" size={12}/></button>{popover==='model'&&<div className="popover model-menu"><ModelOptions models={models} model={model} onChoose={chooseModel}/><div className="menu-divider"/><div className="menu-label">思考强度</div><div className="segmented">{efforts.map(e=><button key={e.reasoningEffort} className={effort===e.reasoningEffort?'chosen':''} onClick={()=>setEffort(e.reasoningEffort)} title={e.description}>{effortLabels[e.reasoningEffort]||e.reasoningEffort}</button>)}</div><div className="menu-label">速度</div><div className="speed-options">{tiers.map(t=><button key={t.id} className={tier===t.id?'chosen':''} onClick={()=>setTier(t.id)}><Icon name={t.id==='default'?'chat':'bolt'} size={15}/>{tierLabels[t.id]||t.name}{tier===t.id&&<Icon name="check" size={14}/>}</button>)}</div></div>}</div>{activeTurn&&!draft.trim()&&!attachments.length?<button className="send-button stop-button" title="停止" aria-label="停止" onClick={()=>report(()=>call('turn/interrupt',{threadId:selected.id,turnId:activeTurn}))}><Icon name="stop" size={17}/></button>:<button className="send-button" title={activeTurn?'追加指令':'发送'} aria-label={activeTurn?'追加指令':'发送'} disabled={sending||attaching||!connection.online||(!draft.trim()&&!attachments.length)} onMouseDown={e=>e.preventDefault()} onClick={submit}><Icon name="arrow" size={20}/></button>}</div></div></div></div><div className="composer-footer"><label className="review-mode" title="仅变更当前会话后续轮次的审批人，保留工作区权限和已有待审批请求">
+     <Icon name="shield" size={13}/>
+     {selected&&reviewer&&reviewer!=='never'&&!agentInfo(selected)&&boot?.methods?.includes('thread/settings/update')
+      ?<select aria-label="会话审批模式" value={reviewer} onChange={e=>changeReviewer(e.target.value)}
+        disabled={changingReviewer||loading||sending||!connection.online}>
+        <option value="auto_review">自动审批</option>
+        <option value="user">人工审批</option>
+       </select>
+      :!selected?'跟随桌面权限':reviewer==='never'?'不请求审批':reviewer==='user'?'人工审批':reviewer==='auto_review'?'自动审批':'本机权限'}
+     {changingReviewer?'保存中…':activeTurn&&selected&&reviewer&&reviewer!=='never'?'下轮生效':''}
+    </label>{usage&&<span title={JSON.stringify(usage)}>上下文 {Math.round((usage.last?.totalTokens||usage.total?.totalTokens||0)/1000)}k{usage.modelContextWindow?' / '+Math.round(usage.modelContextWindow/1000)+'k':''}</span>}<span>Enter 发送 · Shift Enter 换行</span></div></div>
   </main>}
   {projectAction&&<ProjectDialog action={projectAction} projects={projects} online={connection.online} onSave={saveProject} onClose={()=>setProjectAction(null)}/>}
   <DesktopScreenshot ref={screenshotRef} open={screenshotOpen} onClose={()=>setScreenshotOpen(false)} onBusy={setScreenshotBusy} call={call} capability={boot?.desktopScreenshot} online={connection.online}/>

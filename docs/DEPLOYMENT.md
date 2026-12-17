@@ -55,10 +55,10 @@ npm --version
 
 ### 3. 准备程序文件
 
-以下命令从 GitHub 构建已发布的 Web 0.10.11。已有 [发行 ZIP](https://github.com/HOMEFTW/codex-forge-web/releases/download/v0.10.11/Codex-Forge-Web-0.10.11.zip) 时，解压后进入包含 `package.json` 的目录，执行 `npm ci`。如果已有 `dist/web` 和 `dist/relay` 就可以直接执行第 4 步。
+以下命令从 GitHub 构建已发布的 Web 0.10.13。已有 [发行 ZIP](https://github.com/HOMEFTW/codex-forge-web/releases/download/v0.10.13/Codex-Forge-Web-0.10.13.zip) 时，解压后进入包含 `package.json` 的目录，执行 `npm ci`。如果已有 `dist/web` 和 `dist/relay` 就可以直接执行第 4 步。
 
 ```sh
-git clone --branch v0.10.11 https://github.com/HOMEFTW/codex-forge-web.git
+git clone --branch v0.10.13 https://github.com/HOMEFTW/codex-forge-web.git
 cd codex-forge-web
 npm ci
 npm run build
@@ -143,7 +143,7 @@ nginx 转发 HTTPS 和 WebSocket 到 `127.0.0.1:8787`。模板已包含 Upgrade�
 
 ### 7. 连接本机 Forge
 
-1. 从 [Forge Releases](https://github.com/HOMEFTW/codex-forge/releases) 安装 Forge 0.10.11 或更新的兼容 API 8 客户端。使用旧版时先保存任务，再按发行说明升级。
+1. 从 [Forge Releases](https://github.com/HOMEFTW/codex-forge/releases) 安装 Forge 0.10.13 或更新的兼容 API 8 客户端。使用旧版时先保存任务，再按发行说明升级。
 2. 在“插件管理”中找到“网页聊天”，审阅 `backend.node`、`remote.control` 等声明权限并启用。
 3. 打开“网页聊天”面板，填入以下两项。
    - 网页地址使用自己的 HTTPS 根地址，须与服务器 `origin` 完全一致。
@@ -204,7 +204,7 @@ sudo /opt/forge-web/certbot/bin/certbot certificates
 
 ### 更新网页和中转
 
-先设好 `FORGE_HOST`，在源码目录切换到目标版本。首次按标签克隆的仓库可执行 `git fetch --tags` 后用 `git switch --detach v0.10.11` 切换，按需替换标签。如果使用 `main` 分支，可先运行 `git pull --ff-only`。
+先设好 `FORGE_HOST`，在源码目录切换到目标版本。首次按标签克隆的仓库可执行 `git fetch --tags` 后用 `git switch --detach v0.10.13` 切换，按需替换标签。如果使用 `main` 分支，可先运行 `git pull --ff-only`。
 
 ```sh
 export PATH="/opt/forge-web/runtime/bin:$PATH"

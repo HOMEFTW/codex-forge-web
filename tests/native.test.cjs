@@ -11,7 +11,10 @@ test('real native app-server round trip through relay and plugin preserves histo
  const call=(method,params={})=>new Promise((resolve,reject)=>{const id=String(++seq);pending.set(id,{resolve,reject});ws.send(JSON.stringify({type:'call',id,method,params}));});
  const bootstrap=await call('bootstrap');assert.equal(bootstrap.apiVersion,7);assert.equal(bootstrap.defaults.model,'gpt-6.2-sol');
  const models=await call('model/list',{limit:100});assert(models.data.some(m=>m.model==='gpt-6.2-sol'));
+ h.service.hostConnection={readAgentMode:()=> 'guardian-approvals'};
  const created=await call('thread/start',{cwd:h.root,model:'gpt-6.2-sol'});const threadId=created.thread.id;
+ assert.equal(created.approvalsReviewer,'auto_review');assert.equal(created.sandbox.type,'workspaceWrite');
+ assert.deepEqual(created.runtimeWorkspaceRoots,[h.root]);
  const started=await call('turn/start',{threadId,input:[{type:'text',text:'HOLD_RESPONSE 首条网页消息',text_elements:[]}],model:'gpt-6.2-sol',effort:'high',serviceTier:'priority',serviceTierForTurn:'priority',clientUserMessageId:'web-test-1',collaborationMode:{mode:'default',settings:{model:'gpt-6.2-sol',reasoning_effort:'high',developer_instructions:null}}});
  const turnId=started.turn.id;
  await call('turn/steer',{threadId,expectedTurnId:turnId,input:[{type:'text',text:'追加网页指令',text_elements:[]}]});
@@ -19,6 +22,12 @@ test('real native app-server round trip through relay and plugin preserves histo
  await wait(()=>h.requests.length>0);assert.equal(h.requests[0].model,'gpt-6.2-sol');assert.equal(h.requests[0].reasoning.effort,'high');assert.equal(h.requests[0].service_tier,'priority');
  h.release();await wait(()=>events.some(e=>e.method==='turn/completed'&&e.params.turn.id===turnId));
  assert(events.some(e=>e.method==='item/agentMessage/delta'));
+ for(const approvalsReviewer of ['user','auto_review']){
+  await call('thread/settings/update',{threadId,approvalsReviewer});
+  await wait(()=>events.some(e=>e.method==='thread/settings/updated'&&e.params.threadId===threadId&&e.params.threadSettings.approvalsReviewer===approvalsReviewer));
+  const resumed=await call('thread/resume',{threadId,excludeTurns:true});
+  assert.equal(resumed.approvalsReviewer,approvalsReviewer);assert.deepEqual(resumed.sandbox,created.sandbox);
+ }
  const history=await call('thread/items/list',{threadId,limit:100,sortDirection:'desc'});assert.match(JSON.stringify(history),/首条网页消息/);assert.match(JSON.stringify(history),/追加网页指令/);assert.match(JSON.stringify(history),/连接成功/);
  const deferred=await call('thread/items/list',{threadId,turnId,limit:100,deferOutput:{commandExecution:true,mcpToolCall:true}});
  const entry=deferred.data.find(x=>x.item.type==='agentMessage');assert(entry);
