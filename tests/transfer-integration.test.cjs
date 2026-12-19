@@ -19,5 +19,13 @@ test('authenticated browser → real relay → packaged connector transfers bina
  await assert.rejects(call('attachment/read',{...params,reference:path.join(h.root,'connection.json')}),/未被/);
  const controller=new AbortController();await assert.rejects(uploadFile(call,new File([bytes],'取消.bin'),boot.fileTransfer,{signal:controller.signal,onProgress:n=>{if(n>0)controller.abort();}}),{name:'AbortError'});
  assert.equal(fs.readdirSync(path.join(h.root,'transfers')).length,1);
+ assert.equal(boot.localFiles.version,1);
+ const dir=await call('files/mkdir',{path:h.root,name:'local'});
+ const local=(method,args)=>call(method.replace('transfer/','files/'),{...args,path:dir.path});
+ await uploadFile(local,new File([bytes],'本机.zip'),boot.localFiles);
+ const row=(await call('files/list',dir)).entries[0];
+ const saved=await downloadFile(call,'files/read',row);
+ assert.deepEqual(Buffer.from(await saved.blob.arrayBuffer()),bytes);
+ await assert.rejects(call('files/permanent',{...row,confirmed:true}),/确认/);
  assert.equal(h.modelRequests(),0);
 });

@@ -40,7 +40,7 @@ export async function downloadFile(call,method,params,{signal,onProgress=()=>{}}
   check(signal);result=await call(method,{...params,offset});check(signal);
   if(size===undefined){size=result.size;name=result.name;}
   const bytes=Uint8Array.from(atob(result.data),c=>c.charCodeAt(0));
-  if(!Number.isSafeInteger(size)||size<0||size>64*1024*1024||result.size!==size||result.name!==name||result.offset!==offset||result.nextOffset!==offset+bytes.length||result.nextOffset>size||(bytes.length===0&&offset<size))throw Error('文件内容已变化，请重新下载');
+  if(!Number.isSafeInteger(size)||size<0||(method!=='files/read'&&size>64*1024*1024)||result.size!==size||result.name!==name||result.offset!==offset||result.nextOffset!==offset+bytes.length||result.nextOffset>size||(bytes.length===0&&offset<size))throw Error('文件内容已变化，请重新下载');
   chunks.push(bytes);offset=result.nextOffset;onProgress(offset,size);
  }while(offset<size);
  return {name,blob:new Blob(chunks,{type:'application/octet-stream'})};

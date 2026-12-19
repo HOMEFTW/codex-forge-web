@@ -17,8 +17,8 @@ function recoverIncomplete(root) {
     }catch(error){if(!['ENOENT','ENOTEMPTY'].includes(error.code))throw error;}
   }
 }
-function validName(name) {
-  return typeof name==='string'&&name.length>0&&name.length<=180&&!/[<>:"/\\|?*\x00-\x1f]/.test(name)&&!/[. ]$/.test(name)&&!/^\s|^(?:con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³])(?:\.|$)/i.test(name)&&name!=='.'&&name!=='..';
+function validName(name,max=180) {
+  return typeof name==='string'&&name.length>0&&name.length<=max&&!/[<>:"/\\|?*\x00-\x1f]/.test(name)&&!/[. ]$/.test(name)&&!/^\s|^(?:con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³])(?:\.|$)/i.test(name)&&name!=='.'&&name!=='..';
 }
 function createTransfers(root) {
   recoverIncomplete(root);
@@ -89,4 +89,4 @@ function createTransfers(root) {
   }
   return {create,write,finish,cancel,list,read,stop(){for(const id of pending.keys())cancel({id});}};
 }
-module.exports={createTransfers,capability};
+module.exports={createTransfers,capability,validName};

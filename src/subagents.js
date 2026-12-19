@@ -1,3 +1,4 @@
+import {desktopPrompt} from '../shared/file-references.cjs';
 import {delegation} from './thread-message.js';
 export function agentInfo(thread){
  const source=thread?.source?.subAgent,spawn=source?.thread_spawn;
@@ -5,7 +6,10 @@ export function agentInfo(thread){
  return {parentId:thread.parentThreadId||spawn?.parent_thread_id||null,name:thread.agentNickname||spawn?.agent_nickname||null,role:thread.agentRole||spawn?.agent_role||null,path:spawn?.agent_path||null};
 }
 export const mainThreads=threads=>threads.filter(thread=>!agentInfo(thread));
-export const threadPreview=thread=>delegation(thread?.preview||'')?.text||thread?.preview||'';
+export function threadPreview(thread){
+ const text=thread?.preview||'',prompt=desktopPrompt(text);
+ return prompt?(prompt.text||prompt.files[0].label):delegation(text)?.text||text;
+}
 export const threadTitle=thread=>agentInfo(thread)?.name||thread?.name||thread?.title||threadPreview(thread).split('\n')[0]?.slice(0,80)||agentInfo(thread)?.path||'新聊天';
 export function threadTree(threads){
  const ids=new Set(threads.map(t=>t.id)),children=new Map(),rows=[],seen=new Set();

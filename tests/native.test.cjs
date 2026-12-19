@@ -22,6 +22,17 @@ test('real native app-server round trip through relay and plugin preserves histo
  await wait(()=>h.requests.length>0);assert.equal(h.requests[0].model,'gpt-6.2-sol');assert.equal(h.requests[0].reasoning.effort,'high');assert.equal(h.requests[0].service_tier,'priority');
  h.release();await wait(()=>events.some(e=>e.method==='turn/completed'&&e.params.turn.id===turnId));
  assert(events.some(e=>e.method==='item/agentMessage/delta'));
+ assert(bootstrap.methods.includes('thread/readState/update'));
+ const state=(await call('thread/read',{threadId,includeTurns:false})).readState;
+ assert.equal(typeof state.revision,'string');
+ const unread=(await call('thread/readState/update',{threadId,expectedRevision:state.revision,operation:{type:'unread'}})).readState;
+ assert(unread.firstUnread);
+ const listState=async()=> (await call('thread/list',{limit:100})).data.find(t=>t.id===threadId)?.readState;
+ assert.deepEqual(await listState(),unread);
+ const read=(await call('thread/readState/update',{threadId,expectedRevision:unread.revision,operation:{type:'read'}})).readState;
+ assert(!read.firstUnread);
+ assert.deepEqual(await listState(),read);
+ await wait(()=>events.some(e=>e.method==='thread/readState/changed'&&e.params.threadId===threadId&&e.params.readState?.revision===read.revision));
  for(const approvalsReviewer of ['user','auto_review']){
   await call('thread/settings/update',{threadId,approvalsReviewer});
   await wait(()=>events.some(e=>e.method==='thread/settings/updated'&&e.params.threadId===threadId&&e.params.threadSettings.approvalsReviewer===approvalsReviewer));

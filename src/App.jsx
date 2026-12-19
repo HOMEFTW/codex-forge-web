@@ -9,6 +9,11 @@ import {ProjectList,ProjectDialog,projectPath,threadProject} from './Projects.js
 import {approvalTitle,reviewerOf} from './approval-mode.js';
 import Approval,{ApprovalAvailability} from './Approval.jsx';
 import PasswordSettings from './PasswordSettings.jsx';
+import {useReadReceipt,applyReadState} from './read-state.js';
+import {presentMessages} from './tool-echo.js';
+import MessageRail from './MessageRail.jsx';
+import './navigation.css';
+import LocalFiles from './LocalFiles.jsx';
 import FileTransfer from './FileTransfer.jsx';
 import DesktopScreenshot from './DesktopScreenshot.jsx';
 import RightSidebar from './RightSidebar.jsx';
@@ -24,7 +29,7 @@ import {searchResults} from './render-data.js';
 import './app.css';
 import './modules.css';
 
-const glyphs = {camera:'M3 7h4l2-3h6l2 3h4v14H3zM16 13a4 4 0 1 1-8 0 4 4 0 0 1 8 0',transfer:'M7 20V4M3 8l4-4 4 4M17 4v16M13 16l4 4 4-4',lock:'M5 10h14v11H5zM8 10V6a4 4 0 0 1 8 0v4M12 14v3',menu:'M4 5h16M4 12h16M4 19h16',sidebar:'M4 3h16v18H4zM9 3v18',new:'M14 4l6 6M5 19l4-1L21 6l-4-4L5 14z',search:'M21 21l-5-5M18 10a8 8 0 1 1-16 0 8 8 0 0 1 16 0',folder:'M3 6h7l2 3h9v11H3z',plus:'M12 4v16M4 12h16',arrow:'M12 20V4M5 11l7-7 7 7',down:'M6 9l6 6 6-6',check:'M5 12l4 4L19 6',close:'M6 6l12 12M18 6L6 18',settings:'M9 3h6l1 4 4 2v6l-4 2-1 4H9l-1-4-4-2V9l4-2zM15 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0',home:'M3 11l9-8 9 8v10h-6v-7H9v7H3z',archive:'M4 8h16v13H4zM3 3h18v5H3zM9 12h6',refresh:'M20 7a8 8 0 1 0 1 8M20 2v6h-6',copy:'M8 8h13v13H8zM16 8V3H3v13h5',stop:'M6 6h12v12H6z',bolt:'M13 2L4 14h7l-1 8 10-13h-7z',computer:'M3 3h18v14H3zM8 21h8M12 17v4',shield:'M12 2l8 4v6c0 6-8 10-8 10S4 18 4 12V6z',code:'M8 5l-6 7 6 7M16 5l6 7-6 7',more:'M5 12h.01M12 12h.01M19 12h.01',back:'M15 5l-7 7 7 7',logout:'M9 4H3v16h6M13 7l5 5-5 5M8 12h12',paperclip:'M8 12l7-7a4 4 0 0 1 6 6L10 22a6 6 0 0 1-8-8L13 3M6 15l10-10',chat:'M3 3h18v14H9l-6 4z',moon:'M21 13A9 9 0 0 1 11 3a9 9 0 1 0 10 10',sun:'M12 2v2M12 20v2M2 12h2M20 12h2M5 5l2 2M17 17l2 2M5 19l2-2M17 7l2-2M16 12a4 4 0 1 1-8 0 4 4 0 0 1 8 0'};
+const glyphs = {file:'M5 3h9l5 5v13H5zM14 3v6h5',camera:'M3 7h4l2-3h6l2 3h4v14H3zM16 13a4 4 0 1 1-8 0 4 4 0 0 1 8 0',transfer:'M7 20V4M3 8l4-4 4 4M17 4v16M13 16l4 4 4-4',lock:'M5 10h14v11H5zM8 10V6a4 4 0 0 1 8 0v4M12 14v3',menu:'M4 5h16M4 12h16M4 19h16',sidebar:'M4 3h16v18H4zM9 3v18',new:'M14 4l6 6M5 19l4-1L21 6l-4-4L5 14z',search:'M21 21l-5-5M18 10a8 8 0 1 1-16 0 8 8 0 0 1 16 0',folder:'M3 6h7l2 3h9v11H3z',plus:'M12 4v16M4 12h16',arrow:'M12 20V4M5 11l7-7 7 7',down:'M6 9l6 6 6-6',check:'M5 12l4 4L19 6',close:'M6 6l12 12M18 6L6 18',settings:'M9 3h6l1 4 4 2v6l-4 2-1 4H9l-1-4-4-2V9l4-2zM15 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0',home:'M3 11l9-8 9 8v10h-6v-7H9v7H3z',archive:'M4 8h16v13H4zM3 3h18v5H3zM9 12h6',refresh:'M20 7a8 8 0 1 0 1 8M20 2v6h-6',copy:'M8 8h13v13H8zM16 8V3H3v13h5',stop:'M6 6h12v12H6z',bolt:'M13 2L4 14h7l-1 8 10-13h-7z',computer:'M3 3h18v14H3zM8 21h8M12 17v4',shield:'M12 2l8 4v6c0 6-8 10-8 10S4 18 4 12V6z',code:'M8 5l-6 7 6 7M16 5l6 7-6 7',more:'M5 12h.01M12 12h.01M19 12h.01',back:'M15 5l-7 7 7 7',logout:'M9 4H3v16h6M13 7l5 5-5 5M8 12h12',paperclip:'M8 12l7-7a4 4 0 0 1 6 6L10 22a6 6 0 0 1-8-8L13 3M6 15l10-10',chat:'M3 3h18v14H9l-6 4z',moon:'M21 13A9 9 0 0 1 11 3a9 9 0 1 0 10 10',sun:'M12 2v2M12 20v2M2 12h2M20 12h2M5 5l2 2M17 17l2 2M5 19l2-2M17 7l2-2M16 12a4 4 0 1 1-8 0 4 4 0 0 1 8 0'};
 function Icon({name,size=18,...props}) { return <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" {...props}><path d={glyphs[name] || glyphs.chat}/></svg>; }
 const effortLabels = {none:'无',minimal:'最小',low:'低',medium:'中',high:'高',xhigh:'极高',max:'最高',ultra:'Ultra',persistent:'Persistent'};
 const tierLabels = {default:'标准',standard:'标准',fast:'Fast',priority:'Fast',ultrafast:'Ultrafast'};
@@ -43,6 +48,7 @@ function App() {
  const [projectAction,setProjectAction]=useState(null);
  const projectsVersion=useRef(0);
  const usageByThread=useRef(new Map());
+ const [filesOpen,setFilesOpen]=useState(false);
  const [transferOpen,setTransferOpen]=useState(false),[attaching,setAttaching]=useState(false);
  const [approvalSyncError,setApprovalSyncError]=useState(''),[approvalOutcomes,setApprovalOutcomes]=useState({});
  const approvalScope=useRef({epoch:null,revision:0,read:0,sequence:0});
@@ -123,10 +129,16 @@ function App() {
    if(selectedRef.current?.id!==threadId||version!==selectionVersion.current||revision!==turnRevision.current)return;
    const turn=turns.data?.[0];setActiveTurn(turn?.status==='inProgress'?turn.id:null);
  },[call]);
+ const canReadState=useRef(false);
+ canReadState.current=!!boot?.methods?.includes('thread/readState/update');
+ const setSeen=useReadReceipt({call,scrollRef,enabled:auth&&connection.online&&!agentRoomOpen&&!locked&&!settings&&!transferOpen&&!pluginsOpen&&!filesOpen,selected:selected?.id,ready:!loading&&!activeTurn,setThreads,refresh:()=>loadThreadsRef.current()});
+ const presented=useMemo(()=>presentMessages(items,activeTurn),[items,activeTurn]);
  const reloadHistory=useCallback(async(threadId,more=false,cursor=null)=>{
    const version=selectionVersion.current;
+   const receipt=!more&&canReadState.current?await call('thread/read',{threadId,includeTurns:false}).catch(()=>null):null;
    const result=await loadHistoryPage(call,threadId,cursor);
    if(selectedRef.current?.id!==threadId||version!==selectionVersion.current)return;
+   if(!more)setSeen({threadId,state:receipt?.readState});
    setItems(previous=>mergeItems(more?previous:previous.filter(item=>item.synthetic&&result.items.some(entry=>(entry.turnId||entry.item?.turnId)===item.turnId)),result.items,more));setHistoryCursor(result.nextCursor||null);
  },[call]);
  const loadThreads=useCallback(async(more=false,cursor=null)=>{
@@ -160,7 +172,7 @@ function App() {
    const [b,models]=await Promise.all([call('bootstrap'),allPages('model/list'),refreshProjects()]);
    if(approvalScope.current!==scope||scope.revision!==revision)return;
    if(b.connectionEpoch&&b.connectionEpoch!==scope.epoch)resetApprovalScope(b.connectionEpoch);
-   setBoot(b);setModels(models);
+   canReadState.current=!!b.methods?.includes('thread/readState/update');setBoot(b);setModels(models);
    const defaultModel=b.defaults?.model||modelId(models.find(x=>x.isDefault))||modelId(models[0])||'';
    setModel(prev=>prev||defaultModel);setEffort(prev=>selectedRef.current?prev:b.defaults?.effort||prev);setCwd(prev=>prev||b.defaults?.cwd||'');
    if(!selectedRef.current)setTier(b.defaults?.serviceTier||'default');
@@ -222,6 +234,7 @@ function App() {
     else setApprovalSyncError(p.reason||'审批状态待确认，请在桌面端核对');
     return;
    }
+   if(event.method==='thread/readState/changed'&&p.readState)setThreads(prev=>applyReadState(prev,p.threadId,p.readState));
    if(threadActivity.current.observe(event))setThreads(prev=>threadActivity.current.apply(prev));
    if(/^(thread|turn|item)\//.test(event.method))for(const listener of threadListeners.current)listener(event);
    if(event.method==='server/request')setApprovals(prev=>[...prev.filter(x=>x.id!==p.id),p]);
@@ -252,7 +265,7 @@ function App() {
  const selectThread=async (thread,clear=false)=>{
    suspendPrediction();
    saveDraft(clear);restoreDraft(thread.id);
-   const version=++selectionVersion.current;selectedRef.current=thread;setSelected(thread);setReviewer('');setItems([]);setHistoryCursor(null);setUsage(getThreadUsage(usageByThread.current,thread.id));setActiveTurn(null);setLoading(true);setError('');autoScroll.current=true;
+   const version=++selectionVersion.current;selectedRef.current=thread;setSelected(thread);setSeen(null);setReviewer('');setItems([]);setHistoryCursor(null);setUsage(getThreadUsage(usageByThread.current,thread.id));setActiveTurn(null);setLoading(true);setError('');autoScroll.current=true;
    if(innerWidth<760)setSidebar(false);
    try{const resume=await loadThreadSession(call,thread);if(version!==selectionVersion.current)return;
     setReviewer(reviewerOf(resume));
@@ -299,6 +312,12 @@ function App() {
   const attachment=transferAttachment(file,image),append=previous=>previous.some(item=>item.transferId===file.id)?previous:[...previous,attachment];
   if(target===(selectedRef.current?.id||'new'))setAttachments(append);
   else{const saved=draftsRef.current.get(target)||{draft:'',attachments:[]};draftsRef.current.set(target,{...saved,attachments:append(saved.attachments)});}
+ };
+ const attachLocalFile=file=>{
+  suspendPrediction();
+  attachTransferred({...file,id:'local:'+file.path},selectedRef.current?.id||'new',/\.(png|jpe?g|webp|gif)$/i.test(file.name));
+  setFilesOpen(false);
+  requestAnimationFrame(()=>inputRef.current?.focus());
  };
  const onFiles=async files=>{
   const selectedFiles=[...files];if(!selectedFiles.length||attaching||sending)return;
@@ -431,7 +450,7 @@ function App() {
  const slash=useSlashMenu({draft,setDraft,methods:boot?.methods,threadId:selected?.id,cwd,models,efforts,mode,active:!!activeTurn,projects,call,run:runCommand,
   online:connection.online,composing,inputRef,busy:sending||attaching||loading,setError,info:commandResult?.threadId===selected?.id?commandResult:null,setInfo:setCommandResult,effortLabels});
  const submit=()=>{if(!sending&&!attaching&&!loading&&!slash.submit())void send();};
- const lockPage=()=>{setProjectAction(null);suspendPrediction();saveDraft();sessionStorage.setItem('forge-web-locked','1');setLocking(true);setLockError('');setLocked(true);setAuth(false);setPluginsOpen(false);setAgentRoomOpen(false);setScreenshotOpen(false);setTransferOpen(false);setSettings(false);setPopover(null);setLoginNotice('');clientRef.current?.close();};
+ const lockPage=()=>{setProjectAction(null);suspendPrediction();saveDraft();sessionStorage.setItem('forge-web-locked','1');setLocking(true);setLockError('');setFilesOpen(false);setLocked(true);setAuth(false);setPluginsOpen(false);setAgentRoomOpen(false);setScreenshotOpen(false);setTransferOpen(false);setSettings(false);setPopover(null);setLoginNotice('');clientRef.current?.close();};
  const lockButton=<button className="lock-button" aria-label="锁定网页" title="锁定网页" onClick={lockPage}><Icon name="lock" size={18}/></button>;
  const screenshotButton=<button className="screenshot-button" title="获取截屏" aria-label="获取截屏" disabled={screenshotBusy} onClick={()=>{suspendPrediction();setScreenshotOpen(true);void screenshotRef.current?.capture();}}><Icon name="camera" size={20}/></button>;
  const transferButton=<button className="transfer-button" title="传输文件" aria-label="传输文件" onClick={()=>setTransferOpen(true)}><Icon name="transfer" size={20}/></button>;
@@ -452,8 +471,8 @@ function App() {
    <ProjectList projects={projects} project={project} onSelect={selectProject} onOpen={setProjectAction} ready={!!boot} canManage={canManageProjects} Icon={Icon}/>
    <div className="section-label">{archived?'已归档':project?'项目聊天':'最近'}<button title={archived?'返回最近聊天':'查看归档'} aria-label={archived?'返回最近聊天':'查看归档'} onClick={()=>setArchived(v=>!v)}><Icon name={archived?'back':'archive'} size={14}/></button></div>
    <button className="agent-room-mobile-entry" onClick={showAgentRoom}><Icon name="chat" size={18}/>多智能体聊天室</button>
-   {mainThreads(threads).sort((a,b)=>Number(pinned.includes(b.id))-Number(pinned.includes(a.id))).map(thread=><button key={thread.id} className={'thread-row '+(selected?.id===thread.id?'selected':'')} onClick={()=>report(()=>selectThread(thread))} title={titleOf(thread)}><span className="thread-label"><span>{pinned.includes(thread.id)&&<span className="pin">◇ </span>}{titleOf(thread)}</span></span>{thread.status?.type==='active'&&<span className="running-dot" aria-label="正在运行"/>}{approvals.some(r=>pendingThread(r)===thread.id)&&<span className="attention-dot"/>}</button>)}{!mainThreads(threads).length&&boot&&<p className="empty-project">{query?'没有找到匹配的聊天':'这里还没有聊天'}</p>}{listCursor&&<button className="load-more" onClick={()=>report(()=>loadThreads(true,listCursor))}>加载更多聊天</button>}</div><div className="sidebar-footer"><span className={'connection-dot '+(connection.online?'online':'')}/><span>{connection.online?'本机已连接':connection.connected?'等待本机 Codex':'正在重新连接…'}</span><button aria-label="刷新列表" onClick={()=>report(initialize)}><Icon name="refresh" size={15}/></button><div className="mobile-tools">{lockButton}{screenshotButton}{transferButton}{themeToggle}<button aria-label="设置" onClick={()=>setSettings(true)}><Icon name="settings" size={20}/></button></div></div></aside><div className="sidebar-backdrop" onClick={()=>setSidebar(false)}/></>}
-  {agentRoomOpen?<AgentRoomView key={pluginEpoch} call={call} subscribe={subscribePlugins} capability={boot?.webPlugins} online={connection.online} theme={theme} onClose={()=>setAgentRoomOpen(false)} tools={<>{themeToggle}{lockButton}</>}/>:<main className="main"><header className="chat-header"><div className="chat-title">{!sidebar&&<button aria-label="打开侧栏" onClick={()=>setSidebar(true)}><Icon name="sidebar"/></button>}<span>{selected?titleOf(selected):''}</span>{selected&&<small>{shortPath(selected.cwd)}</small>}</div><div className="header-actions"><button aria-label="查看子代理" title="子代理" onClick={()=>setSidePanel(sidePanel==='agents'?null:'agents')}><Icon name="chat" size={18}/></button><button className="plugins-nav-button" aria-label="打开插件" title="Forge 插件" onClick={()=>setPluginsOpen(true)}>◇</button>{selected&&<button className="header-project" title={canManageProjects?'管理聊天项目 · '+selected.cwd:selected.cwd} onClick={canManageProjects?editMembership:undefined}><Icon name="folder" size={15}/>{shortPath(selected.cwd)}</button>}{selected&&<div data-popover className="menu-anchor"><button aria-label="聊天菜单" onClick={()=>setPopover(popover==='thread'?null:'thread')}><Icon name="more"/></button>{popover==='thread'&&<div className="popover thread-menu">
+   {mainThreads(threads).sort((a,b)=>Number(pinned.includes(b.id))-Number(pinned.includes(a.id))).map(thread=><button key={thread.id} className={'thread-row '+(selected?.id===thread.id?'selected':'')} onClick={()=>report(()=>selectThread(thread))} title={titleOf(thread)}><span className="thread-label"><span>{pinned.includes(thread.id)&&<span className="pin">◇ </span>}{titleOf(thread)}</span></span>{thread.readState?.firstUnread&&<span className="thread-unread" aria-label="未读" title="未读"/>}{thread.status?.type==='active'&&<span className="running-dot" aria-label="正在运行"/>}{approvals.some(r=>pendingThread(r)===thread.id)&&<span className="attention-dot"/>}</button>)}{!mainThreads(threads).length&&boot&&<p className="empty-project">{query?'没有找到匹配的聊天':'这里还没有聊天'}</p>}{listCursor&&<button className="load-more" onClick={()=>report(()=>loadThreads(true,listCursor))}>加载更多聊天</button>}</div><div className="sidebar-footer"><span className={'connection-dot '+(connection.online?'online':'')}/><span>{connection.online?'本机已连接':connection.connected?'等待本机 Codex':'正在重新连接…'}</span><button aria-label="刷新列表" onClick={()=>report(initialize)}><Icon name="refresh" size={15}/></button><div className="mobile-tools">{lockButton}{screenshotButton}{transferButton}{themeToggle}<button aria-label="设置" onClick={()=>setSettings(true)}><Icon name="settings" size={20}/></button></div></div></aside><div className="sidebar-backdrop" onClick={()=>setSidebar(false)}/></>}
+  {agentRoomOpen?<AgentRoomView key={pluginEpoch} call={call} subscribe={subscribePlugins} capability={boot?.webPlugins} online={connection.online} theme={theme} onClose={()=>setAgentRoomOpen(false)} tools={<>{themeToggle}{lockButton}</>}/>:<main className="main"><header className="chat-header"><div className="chat-title">{!sidebar&&<button aria-label="打开侧栏" onClick={()=>setSidebar(true)}><Icon name="sidebar"/></button>}<span>{selected?titleOf(selected):''}</span>{selected&&<small>{shortPath(selected.cwd)}</small>}</div><div className="header-actions"><button aria-label="本机文件" title="本机文件" onClick={()=>setFilesOpen(true)}><Icon name="folder"/></button><button aria-label="查看子代理" title="子代理" onClick={()=>setSidePanel(sidePanel==='agents'?null:'agents')}><Icon name="chat" size={18}/></button><button className="plugins-nav-button" aria-label="打开插件" title="Forge 插件" onClick={()=>setPluginsOpen(true)}>◇</button>{selected&&<button className="header-project" title={canManageProjects?'管理聊天项目 · '+selected.cwd:selected.cwd} onClick={canManageProjects?editMembership:undefined}><Icon name="folder" size={15}/>{shortPath(selected.cwd)}</button>}{selected&&<div data-popover className="menu-anchor"><button aria-label="聊天菜单" onClick={()=>setPopover(popover==='thread'?null:'thread')}><Icon name="more"/></button>{popover==='thread'&&<div className="popover thread-menu">
    {canManageProjects&&<button onClick={editMembership}>管理聊天项目</button>}
    <button onClick={()=>report(changeTitle)}>重命名</button><button onClick={()=>togglePin(selected.id)}>{pinned.includes(selected.id)?'取消置顶':'置顶此聊天'}</button><button onClick={()=>report(fork)}>从此聊天分支</button>
    <CopyButton key={selected.id} text={'codex://threads/'+encodeURIComponent(selected.id)} label="复制会话深度链接" className="thread-copy" failureLabel="复制失败，请重试"/>
@@ -462,12 +481,15 @@ function App() {
    {!connection.online&&<div className="offline-banner"><span className="connection-dot"/> {connection.connected?'请保持本机 Codex Forge 运行，并启用“网页聊天”插件。':'正在重新连接网页服务…'}</div>}
    {connection.online&&<ApprovalAvailability bootstrap={boot} syncError={approvalSyncError}/>}
    {agentInfo(selected)?.parentId&&<div className="chat-parent-link">子代理 · <button onClick={()=>openThread(agentInfo(selected).parentId)}>↑ 返回主会话</button>{agentInfo(selected).role&&<span>{agentInfo(selected).role}</span>}</div>}
+   <div className="conversation-frame">
+   {selected&&<MessageRail key={selected.id} items={presented} scrollRef={scrollRef} autoScroll={autoScroll} more={historyCursor?()=>{autoScroll.current=false;report(()=>reloadHistory(selected.id,true,historyCursor));}:null}/>}
    <div className="conversation" ref={scrollRef} onScroll={e=>{const el=e.currentTarget;autoScroll.current=el.scrollHeight-el.scrollTop-el.clientHeight<120;}}>
-    {!selected?<div className="welcome"><div className="codex-logo">›_</div><h1>我们要构建什么？</h1></div>:<div className="transcript">{historyCursor&&<button className="load-history" onClick={()=>{autoScroll.current=false;report(()=>reloadHistory(selected.id,true,historyCursor));}}>加载更早的消息</button>}{loading&&<div className="history-loading">正在读取聊天…</div>}<Transcript key={selected.id} items={items.filter(item=>item.type!=='turnDiff'||!items.some(other=>other.type==='fileChange'&&other.turnId===item.turnId))} activeTurn={activeTurn} onRead={readItem} onFile={readFile} onOpenThread={openThread} onCompose={composeReply} sources={sources} models={models} threads={threads} threadId={selected.id}/>
+    {!selected?<div className="welcome"><div className="codex-logo">›_</div><h1>我们要构建什么？</h1></div>:<div className="transcript">{historyCursor&&<button className="load-history" onClick={()=>{autoScroll.current=false;report(()=>reloadHistory(selected.id,true,historyCursor));}}>加载更早的消息</button>}{loading&&<div className="history-loading">正在读取聊天…</div>}<Transcript key={selected.id} items={presented.filter(item=>item.type!=='turnDiff'||!items.some(other=>other.type==='fileChange'&&other.turnId===item.turnId))} activeTurn={activeTurn} onRead={readItem} onFile={readFile} onOpenThread={openThread} onCompose={composeReply} sources={sources} models={models} threads={threads} threadId={selected.id}/>
     {relevantApprovals.map(r=><Approval key={r.id} request={r} onRespond={respond} disabled={approvalDisabled} outcome={r.outcome||approvalOutcomes[r.id]}/>)}
     <div ref={endRef}/></div>}
    </div>
-   <div className="composer-area">{error&&<div className="error-banner" role="alert"><span>{error}</span><button aria-label="关闭错误" onClick={()=>setError('')}><Icon name="close" size={15}/></button></div>}<div className="composer-wrap"><div className="environment-row"><span><Icon name="computer" size={16}/>此计算机</span><button title={cwd} onClick={()=>setPopover(popover==='cwd'?null:'cwd')} data-popover><Icon name="folder" size={15}/><span>{shortPath(cwd)}</span></button>{popover==='cwd'&&<div className="popover cwd-popover" data-popover><label>本机工作目录<input value={cwd} disabled={!!selected} placeholder="D:\Code" onChange={e=>setCwd(e.target.value)}/></label><small>{selected?'当前聊天的工作目录':'新聊天将在这个目录中工作'}</small></div>}</div><div className="composer" onDragOver={e=>e.preventDefault()} onDrop={e=>{e.preventDefault();const files=[...e.dataTransfer.files];report(()=>onFiles(files));}}>{attachments.length>0&&<div className="attachments">{attachments.map((f,i)=><span key={i}><Icon name="paperclip" size={14}/>{f.name}<button aria-label={'移除 '+f.name} onClick={()=>setAttachments(prev=>prev.filter((_,j)=>j!==i))}><Icon name="close" size={12}/></button></span>)}</div>}
+   </div>
+   <div className="composer-area">{error&&<div className="error-banner" role="alert"><span>{error}</span><button aria-label="关闭错误" onClick={()=>setError('')}><Icon name="close" size={15}/></button></div>}<div className="composer-wrap"><div className="environment-row"><span><Icon name="computer" size={16}/>此计算机</span><button title={cwd} onClick={()=>setPopover(popover==='cwd'?null:'cwd')} data-popover><Icon name="folder" size={15}/><span>{shortPath(cwd)}</span></button>{popover==='cwd'&&<div className="popover cwd-popover" data-popover><label>本机工作目录<input value={cwd} disabled={!!selected} placeholder="D:\Code" onChange={e=>setCwd(e.target.value)}/></label><small>{selected?'当前聊天的工作目录':'新聊天将在这个目录中工作'}</small></div>}</div><div className="composer" onDragOver={e=>e.preventDefault()} onDrop={e=>{e.preventDefault();const files=[...e.dataTransfer.files];report(()=>onFiles(files));}}>{attachments.length>0&&<div className="attachments">{attachments.map((f,i)=><span key={i} title={f.transferId?.startsWith('local:')?f.transferId.slice(6):f.name}><Icon name="paperclip" size={14}/>{f.name}<button aria-label={'移除 '+f.name} onClick={()=>setAttachments(prev=>prev.filter((_,j)=>j!==i))}><Icon name="close" size={12}/></button></span>)}</div>}
     {slash.panel}<div className="composer-input"><textarea {...slash.props} ref={inputRef} aria-label="消息" aria-describedby={prediction?.text?'prediction-suggestion':undefined} placeholder={prediction?.text?'':activeTurn?'追加指令…':'随心输入，键入 / 查看命令'} value={draft} rows={2} onChange={e=>{suspendPrediction();setCommandResult(null);setDraft(e.target.value);}} onCompositionStart={()=>{suspendPrediction();setComposing(true);}} onCompositionEnd={()=>setComposing(false)} onKeyDown={e=>{
      if(e.nativeEvent.isComposing||composing||e.keyCode===229)return;
      if(slash.onKeyDown(e))return;
@@ -490,6 +512,7 @@ function App() {
   </main>}
   {projectAction&&<ProjectDialog action={projectAction} projects={projects} online={connection.online} onSave={saveProject} onClose={()=>setProjectAction(null)}/>}
   <DesktopScreenshot ref={screenshotRef} open={screenshotOpen} onClose={()=>setScreenshotOpen(false)} onBusy={setScreenshotBusy} call={call} capability={boot?.desktopScreenshot} online={connection.online}/>
+  {filesOpen&&<LocalFiles onAttach={attachLocalFile} call={call} Icon={Icon} online={connection.online} capability={boot?.localFiles} onClose={()=>setFilesOpen(false)}/>}
   <FileTransfer ref={transferRef} open={transferOpen} onClose={()=>setTransferOpen(false)} call={call} capability={boot?.fileTransfer} online={connection.online} items={items} threadId={selected?.id} onAttach={file=>attachTransferred(file)}/>
   {sidePanel&&!agentRoomOpen&&<RightSidebar key={pluginEpoch} tab={sidePanel} onTab={setSidePanel} onClose={()=>setSidePanel(null)} call={call} subscribePlugins={subscribePlugins} subscribeThreads={subscribeThreads} capability={boot?.webPlugins} online={connection.online} selected={selected} theme={theme} pluginEpoch={pluginEpoch} apiVersion={boot?.apiVersion||0} activity={threadActivity.current} onOpenThread={openThread} onOpenAgentRoom={showAgentRoom}/>}
   {settings&&<div className="modal-backdrop" onClick={()=>setSettings(false)}><section className="settings-modal" role="dialog" aria-modal="true" aria-label="设置" onClick={e=>e.stopPropagation()}><header><h2>设置</h2><button aria-label="关闭设置" onClick={()=>setSettings(false)}><Icon name="close"/></button></header><label>外观<select value={theme} onChange={e=>setTheme(e.target.value)}><option value="dark">黑夜</option><option value="light">白天</option></select></label><div className="settings-row">连接状态<strong>{connection.online?'本机在线':'本机离线'}</strong></div><div className="settings-row">客户端接口<strong>Forge API {boot?.apiVersion||6}</strong></div><p>模型、工具和会话由你的本机 Codex 客户端运行。</p><PasswordSettings onSaved={()=>{setLoginNotice("访问口令已修改，请使用新口令登录。");clientRef.current?.close();setSettings(false);setAuth(false);}}/><button className="logout" onClick={async()=>{await fetch('/api/logout',{method:'POST'});setAuth(false);setSettings(false);}}><Icon name="logout"/>退出网页登录</button></section></div>}

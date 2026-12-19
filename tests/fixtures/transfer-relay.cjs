@@ -8,7 +8,7 @@ async function createTransferRelay({port=0,bundled=false}={}) {
  const reference=path.join(root,'聊天结果.txt');fs.writeFileSync(reference,'文件传输测试：聊天引用下载。\n');
  const item={id:'file-item',type:'agentMessage',text:`测试结果：[聊天结果.txt](<${reference}>)`};let modelRequests=0;
  const request=async(method,args,{signal}={})=>{
-  if(method==='remoteChat.bootstrap')return {apiVersion:6,connected:true,connectionEpoch:'transfer-test',cursor:0,approvalStatus:{state:'ready'},defaults:{model:'fixture',effort:'medium',cwd:root}};
+  if(method==='remoteChat.bootstrap')return {apiVersion:6,localTrash:true,connected:true,connectionEpoch:'transfer-test',cursor:0,approvalStatus:{state:'ready'},defaults:{model:'fixture',effort:'medium',cwd:root}};
   if(method==='remoteChat.events')return new Promise((resolve,reject)=>{if(signal.aborted)reject(Error('closed'));else signal.addEventListener('abort',()=>reject(Error('closed')),{once:true});});
   if(method==='remoteChat.pending')return {requests:[]};
   if(method!=='remoteChat.request')throw Error('Unexpected host method '+method);

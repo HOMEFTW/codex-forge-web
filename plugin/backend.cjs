@@ -4,13 +4,16 @@ const { AsyncResource } = require('node:async_hooks');
 const { WebSocket } = require('ws');
 const {readAttachment}=require('./attachments.cjs');
 const {createTransfers,capability}=require('./transfers.cjs');
-const CALLS = new Set(['model/list','project/list','project/create','project/delete','thread/metadata/update','thread/list','thread/read','thread/turns/list','thread/items/list','thread/items/read','thread/start','thread/settings/update','thread/resume','thread/fork','thread/compact/start','thread/goal/set','review/start','skills/list','mcpServerStatus/list','account/rateLimits/read','thread/name/set','thread/archive','thread/unarchive','turn/start','turn/steer','turn/interrupt']);
+const {createLocalFiles,localCapability}=require('./local-files.cjs');
+const CALLS = new Set(['model/list','project/list','project/create','project/delete','thread/metadata/update','thread/list','thread/read','thread/turns/list','thread/items/list','thread/items/read','thread/start','thread/readState/update','thread/settings/update','thread/resume','thread/fork','thread/compact/start','thread/goal/set','review/start','skills/list','mcpServerStatus/list','account/rateLimits/read','thread/name/set','thread/archive','thread/unarchive','turn/start','turn/steer','turn/interrupt']);
 const errorValue = error => ({ code: String(error?.code || 'REQUEST_FAILED'), message: String(error?.message || error).slice(0, 1500) });
 const definiteApprovalError = new Set(['INVALID_ARGUMENT','PERMISSION_DENIED','STALE_REQUEST','APPROVAL_SNAPSHOT_UNAVAILABLE','METHOD_NOT_FOUND','CAPABILITY_UNAVAILABLE']);
 const unknownApproval = () => ({error:{code:'APPROVAL_OUTCOME_UNKNOWN',message:'审批结果待确认，请在桌面端核对',uncertain:true}});
 function createConnector(forge, options = {}) {
   const connectionFile = options.connectionFile || path.join(os.homedir(), '.codex', 'forge-web', 'connection.json');
   const transfers=createTransfers(path.join(path.dirname(connectionFile),'transfers'));
+  let localFilesAvailable=false;
+  const files=createLocalFiles({trash:(path,version)=>forge.request('remoteChat.trash',{path,version})});
   // Unassigned legacy threads are grouped by cwd. Remember explicit removals
   // on the paired device so every browser sees the same project list.
   const detachedFile = path.join(path.dirname(connectionFile),'project-detached.json');
@@ -77,7 +80,7 @@ function createConnector(forge, options = {}) {
       const boot=await forge.request('remoteChat.bootstrap', {});
       if(boot.promptPrediction&&!clientId)boot.promptPrediction={...boot.promptPrediction,state:'unavailable',reason:'请更新网页中转服务以使用提示词预测'};
       if(boot.webPlugins&&!clientId)boot.webPlugins={version:1,state:'unavailable',reason:'请更新网页中转服务以使用插件'};
-      return {...boot,fileTransfer:capability};
+      return {...boot,fileTransfer:capability,...(clientId&&boot.localTrash?{localFiles:localCapability}:{})};
     }
     if (method === 'prediction') {
       if(typeof clientId!=='string'||!/^[a-f0-9-]{36}$/.test(clientId))throw Error('请更新网页中转服务以使用提示词预测');
@@ -91,6 +94,7 @@ function createConnector(forge, options = {}) {
       return forge.request('remoteChat.plugins',{...params,clientId});
     }
     if (/^transfer\/(create|write|finish|cancel|list|read)$/.test(method)) return transfers[method.slice(9)](params||{});
+    if (localFilesAvailable&&/^files\/(list|mkdir|create|write|finish|cancel|read|rename|move|trash|permanent)$/.test(method)) return files.request(method.slice(6),params||{},clientId);
     if (method === 'pending') return forge.request('remoteChat.pending', {});
     if (method === 'screenshot') return forge.request('remoteChat.screenshot', params);
     if (method === 'respond') return forge.request('remoteChat.respond', params);
@@ -122,7 +126,7 @@ function createConnector(forge, options = {}) {
       fs.renameSync(temp,detachedFile);
       detached = ids;
     }
-    if (method === 'thread/list') return {...result,data:result.data.map(membership)};
+    if (method === 'thread/list') return {...result,data:result.data.map(thread=>({...membership(thread),...(result.readStates?.[thread.id]?{readState:result.readStates[thread.id]}:{})}))};
     if (['thread/resume','thread/read','thread/metadata/update'].includes(method) && result.thread) return {...result,thread:membership(result.thread)};
     return result;
   }
@@ -151,6 +155,7 @@ function createConnector(forge, options = {}) {
     connecting = true; clearTimeout(retry);
     try {
       const boot = await forge.request('remoteChat.bootstrap', {});
+      localFilesAvailable=boot.localTrash===true;
       if (!boot.connected) throw Error('本机 Codex 连接尚未就绪');
       cursor = boot.cursor; setEpoch(boot.connectionEpoch);
       const url = config.url.replace(/^http/, 'ws') + '/ws/device';
@@ -159,7 +164,7 @@ function createConnector(forge, options = {}) {
       ws.on('open', () => { connecting = false; attempts = 0; failure = null; controller = new AbortController(); void events(controller.signal); });
       ws.on('message', bytes => {
         let message; try { message = JSON.parse(bytes.toString()); } catch { ws.close(1007); return; }
-        if(message.type==='browser/closed'){void closePrediction(message.clientId);void closePlugins(message.clientId);return;}
+        if(message.type==='browser/closed'){files.close(message.clientId);void closePrediction(message.clientId);void closePlugins(message.clientId);return;}
         if (message.type !== 'call') return;
         const { id, requestId, method, params, clientId } = message;
         const signature = crypto.createHash('sha256').update(JSON.stringify({ method, params, clientId })).digest('hex');
@@ -170,7 +175,7 @@ function createConnector(forge, options = {}) {
         const promise = previous?.promise || (method === 'respond'
           ? respond(params, signature)
           : dispatch(method, params, clientId).then(result => ({result}), error => ({error:errorValue(error)})));
-        if (!previous) { completed.set(requestId, { signature, promise }); if (completed.size > 256) completed.delete(completed.keys().next().value); }
+        if (!previous && method!=='files/read' && method!=='files/list') { completed.set(requestId, { signature, promise }); if (completed.size > 256) completed.delete(completed.keys().next().value); }
         const approvalEpoch = epoch;
         promise.then(value => {
           if (socket !== ws) return;
@@ -181,10 +186,10 @@ function createConnector(forge, options = {}) {
         });
       });
       ws.on('error', error => { failure = error.code === 'UNABLE_TO_VERIFY_LEAF_SIGNATURE' ? 'HTTPS 证书验证失败' : error.message; });
-      ws.on('close', () => { if (socket !== ws) return; connecting = false; controller?.abort(); socket = null; void closePredictions(); void closePluginClients(); schedule(); });
+      ws.on('close', () => { if (socket !== ws) return; connecting = false; controller?.abort(); files.close(); socket = null; void closePredictions(); void closePluginClients(); schedule(); });
     } catch (error) { connecting = false; failure = errorValue(error).message; schedule(); }
   });
-  async function stop() { stopped = true; clearTimeout(retry); controller?.abort(); transfers.stop(); const ws = socket; socket = null; ws?.close(1000, '插件已停用'); ws?.terminate(); connecting = false; await Promise.all([closePredictions(),closePluginClients()]); }
+  async function stop() { stopped = true; clearTimeout(retry); controller?.abort(); transfers.stop(); files.close(); const ws = socket; socket = null; ws?.close(1000, '插件已停用'); ws?.terminate(); connecting = false; await Promise.all([closePredictions(),closePluginClients()]); }
   async function configure(value) {
     const next = validate(value); await stop();
     fs.mkdirSync(path.dirname(connectionFile), { recursive: true, mode: 0o700 });
