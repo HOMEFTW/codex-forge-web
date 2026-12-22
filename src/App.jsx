@@ -68,6 +68,7 @@ function App() {
  const turnRevision=useRef(0);
  const threadActivity=useRef();if(!threadActivity.current)threadActivity.current=new ThreadActivity();
  const call=useCallback((method,params)=>clientRef.current.call(method,params),[]);
+ const prepareUpload=useCallback(signal=>clientRef.current.prepareUpload(signal),[]);
  const [prediction,setPrediction]=useState(null),[visible,setVisible]=useState(!document.hidden),[composing,setComposing]=useState(false);
  const predictionRef=useRef();if(!predictionRef.current)predictionRef.current=new PredictionClient(call,setPrediction);
  const suspendPrediction=()=>predictionRef.current.context(null);
@@ -252,7 +253,15 @@ function App() {
    }
    if(['thread/started','thread/name/updated','thread/project/updated','turn/started','turn/completed','thread/status/changed','thread/archived','thread/unarchived'].includes(event.method)){clearTimeout(refreshTimer.current);refreshTimer.current=setTimeout(()=>report(()=>loadThreadsRef.current()),450);}
   });clientRef.current=client;client.connect();
-  return()=>{suspendPrediction();predictionRef.current.reset();client.close();clearTimeout(refreshTimer.current);onlineRef.current=false;};
+  const wake=()=>{if(!document.hidden)client.wake();};
+  document.addEventListener('visibilitychange',wake);
+  window.addEventListener('online',wake);
+  window.addEventListener('pageshow',wake);
+  return()=>{
+   document.removeEventListener('visibilitychange',wake);
+   window.removeEventListener('online',wake);
+   window.removeEventListener('pageshow',wake);
+   suspendPrediction();predictionRef.current.reset();client.close();clearTimeout(refreshTimer.current);onlineRef.current=false;};
  },[auth]);
  useEffect(()=>{if(!connection.online)return;const timer=setTimeout(()=>report(()=>loadThreads()),180);return()=>clearTimeout(timer);},[query,archived,project]);
  useEffect(()=>{if(autoScroll.current)endRef.current?.scrollIntoView({behavior:'instant',block:'end'});},[items,activeTurn]);
@@ -512,8 +521,8 @@ function App() {
   </main>}
   {projectAction&&<ProjectDialog action={projectAction} projects={projects} online={connection.online} onSave={saveProject} onClose={()=>setProjectAction(null)}/>}
   <DesktopScreenshot ref={screenshotRef} open={screenshotOpen} onClose={()=>setScreenshotOpen(false)} onBusy={setScreenshotBusy} call={call} capability={boot?.desktopScreenshot} online={connection.online}/>
-  {filesOpen&&<LocalFiles onAttach={attachLocalFile} call={call} Icon={Icon} online={connection.online} capability={boot?.localFiles} onClose={()=>setFilesOpen(false)}/>}
-  <FileTransfer ref={transferRef} open={transferOpen} onClose={()=>setTransferOpen(false)} call={call} capability={boot?.fileTransfer} online={connection.online} items={items} threadId={selected?.id} onAttach={file=>attachTransferred(file)}/>
+  {filesOpen&&<LocalFiles prepareUpload={prepareUpload} onAttach={attachLocalFile} call={call} Icon={Icon} online={connection.online} capability={boot?.localFiles} onClose={()=>setFilesOpen(false)}/>}
+  <FileTransfer prepareUpload={prepareUpload} ref={transferRef} open={transferOpen} onClose={()=>setTransferOpen(false)} call={call} capability={boot?.fileTransfer} online={connection.online} items={items} threadId={selected?.id} onAttach={file=>attachTransferred(file)}/>
   {sidePanel&&!agentRoomOpen&&<RightSidebar key={pluginEpoch} tab={sidePanel} onTab={setSidePanel} onClose={()=>setSidePanel(null)} call={call} subscribePlugins={subscribePlugins} subscribeThreads={subscribeThreads} capability={boot?.webPlugins} online={connection.online} selected={selected} theme={theme} pluginEpoch={pluginEpoch} apiVersion={boot?.apiVersion||0} activity={threadActivity.current} onOpenThread={openThread} onOpenAgentRoom={showAgentRoom}/>}
   {settings&&<div className="modal-backdrop" onClick={()=>setSettings(false)}><section className="settings-modal" role="dialog" aria-modal="true" aria-label="设置" onClick={e=>e.stopPropagation()}><header><h2>设置</h2><button aria-label="关闭设置" onClick={()=>setSettings(false)}><Icon name="close"/></button></header><label>外观<select value={theme} onChange={e=>setTheme(e.target.value)}><option value="dark">黑夜</option><option value="light">白天</option></select></label><div className="settings-row">连接状态<strong>{connection.online?'本机在线':'本机离线'}</strong></div><div className="settings-row">客户端接口<strong>Forge API {boot?.apiVersion||6}</strong></div><p>模型、工具和会话由你的本机 Codex 客户端运行。</p><PasswordSettings onSaved={()=>{setLoginNotice("访问口令已修改，请使用新口令登录。");clientRef.current?.close();setSettings(false);setAuth(false);}}/><button className="logout" onClick={async()=>{await fetch('/api/logout',{method:'POST'});setAuth(false);setSettings(false);}}><Icon name="logout"/>退出网页登录</button></section></div>}
  </div>;

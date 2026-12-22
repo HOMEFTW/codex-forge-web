@@ -42,6 +42,54 @@ test('connection callbacks retain plugin lifecycle context after panel calls fin
  }
 });
 
+test('missing relay pings retire a silent connection and reconnect once without replaying a call', {timeout:10000}, async t=>{
+ const folder=fs.mkdtempSync(path.join(os.tmpdir(),'forge-web-heartbeat-'));
+ const server=new WebSocketServer({host:'127.0.0.1',port:0});await once(server,'listening');
+ const logs=[],signals=[],token='isolated-token-'.repeat(3);
+ let calls=0,connections=0;
+ server.on('connection',()=>connections++);
+ const c=createConnector({
+  log:(level,message)=>logs.push({level,message}),
+  async request(method,args,{signal}={}){
+   if(method==='remoteChat.bootstrap')return {connected:true,cursor:0,connectionEpoch:'test'};
+   if(method==='remoteChat.events'){
+    signals.push(signal);
+    return new Promise(resolve=>signal.addEventListener('abort',()=>resolve({}),{once:true}));
+   }
+   assert.equal(method,'remoteChat.request');calls++;
+   return {ok:true,data:[]};
+  }
+ },{connectionFile:path.join(folder,'connection.json'),allowLocal:true,heartbeatTimeoutMs:1000});
+ t.after(async()=>{await c.stop();for(const ws of server.clients)ws.terminate();await new Promise(resolve=>server.close(resolve));fs.rmSync(folder,{recursive:true,force:true});});
+ const first=once(server,'connection');
+ await c.configure({url:'http://127.0.0.1:'+server.address().port,token});
+ const [old]=await first;
+ const call=async(ws,id,method)=>{
+  const reply=once(ws,'message');
+  ws.send(JSON.stringify({type:'call',id,requestId:id,method,params:{text:'private-test-message'}}));
+  const response=JSON.parse((await reply)[0]);
+  assert.equal(response.error,undefined);assert.equal(response.result.ok,true);
+ };
+ await call(old,'1','turn/start');
+ for(let i=0;i<4;i++){
+  await new Promise(resolve=>setTimeout(resolve,300));
+  const pong=once(old,'pong');old.ping();await pong;
+ }
+ assert.equal(connections,1);assert.equal(c.status().connected,true);
+ const next=once(server,'connection',{signal:AbortSignal.timeout(4100)});
+ const [fresh]=await next;
+ await call(fresh,'2','thread/list');
+ assert.equal(calls,2);assert.equal(connections,2);
+ assert.equal(signals.length,2);assert.equal(signals[0].aborted,true);assert.equal(signals[1].aborted,false);
+ assert.equal(c.status().error,null);
+ const saved=JSON.stringify(logs);
+ assert.match(saved,/心跳超时/);assert.match(saved,/重连成功/);
+ for(const value of [token,'private-test-message','127.0.0.1'])assert.equal(saved.includes(value),false);
+ await c.disconnect();
+ await new Promise(resolve=>setTimeout(resolve,1200));
+ assert.equal(connections,2);assert.equal(signals[1].aborted,true);
+});
+
 test('approval submissions survive transport duplicates, preserve host errors and reject old receipts', {timeout:5000}, async t=>{
  const folder=fs.mkdtempSync(path.join(os.tmpdir(),'forge-web-approval-'));
  const server=new WebSocketServer({host:'127.0.0.1',port:0});

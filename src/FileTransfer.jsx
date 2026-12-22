@@ -1,21 +1,21 @@
 import React,{useState,useEffect,useRef,useMemo,useImperativeHandle} from 'react';
 import {chatFiles,fileSize,uploadFile,downloadFile,saveDownload} from './transfer-client.js';
 import './transfer.css';
-export default function FileTransfer({ref,open,onClose,call,capability,online,items,threadId,onAttach}) {
+export default function FileTransfer({ref,open,onClose,call,prepareUpload,capability,online,items,threadId,onAttach}) {
  const [files,setFiles]=useState([]),[cursor,setCursor]=useState(null),[busy,setBusy]=useState(null),[error,setError]=useState(''),[notice,setNotice]=useState(''),[loading,setLoading]=useState(false);
  const picker=useRef(),dialog=useRef(),operation=useRef(),mounted=useRef(true);
  const supported=capability?.version===1,linked=useMemo(()=>chatFiles(items),[items]);
  useEffect(()=>()=>{mounted.current=false;operation.current?.abort();},[]);
- useEffect(()=>{if(!online)operation.current?.abort();},[online]);
+ useEffect(()=>{if(!open)operation.current?.abort();},[open]);
  useEffect(()=>{
   if(!open)return;const previous=document.activeElement;dialog.current?.focus();
   return()=>previous?.isConnected&&previous.focus();
  },[open]);
  useEffect(()=>{
-  if(!open||!online||!supported)return;let disposed=false;setLoading(true);
-  call('transfer/list',{}).then(result=>{if(!disposed){setFiles(result.files);setCursor(result.nextCursor);}}).catch(e=>{if(!disposed)setError(e.message);}).finally(()=>{if(!disposed)setLoading(false);});
+  if(!open||!online||!supported||busy)return;let disposed=false;setLoading(true);
+  call('transfer/list',{}).then(result=>{if(!disposed){setFiles(result.files);setCursor(result.nextCursor);}}).catch(e=>{if(!disposed&&!operation.current)setError(e.message);}).finally(()=>{if(!disposed)setLoading(false);});
   return()=>{disposed=true;};
- },[open,online,supported,call]);
+ },[open,online,supported,call,!!busy]);
  const run=async(label,task)=>{
   if(operation.current){setError('已有文件正在传输，请完成或取消后再上传。');return false;}
   const controller=new AbortController();operation.current=controller;setError('');setNotice('');setBusy({label,done:0,total:0});
@@ -23,18 +23,18 @@ export default function FileTransfer({ref,open,onClose,call,capability,online,it
   try{await task(controller.signal,progress);return true;}catch(e){if(mounted.current){if(e.name==='AbortError')setNotice('传输已取消');else setError(e.message);}return false;}
   finally{operation.current=null;if(mounted.current)setBusy(null);}
  };
- const upload=(selected,onUploaded)=>{
-  if(!online||!supported){setError(!online?'本机尚未连接，请连接后再上传。':'当前插件尚未支持上传，请更新“网页聊天”插件后重连。');return Promise.resolve(false);}
-  return run('准备上传',async(signal,onProgress)=>{
+ const upload=(selected,onUploaded)=>run('等待连接，已保留所选文件',async(signal,onProgress)=>{
+  const {fileTransfer}=await prepareUpload(signal);
+  if(fileTransfer?.version!==1)throw Error('当前插件尚未支持上传，请更新“网页聊天”插件后重连。');
   let count=0;
   for(const file of selected){
    if(signal.aborted)throw new DOMException('传输已取消','AbortError');
    setBusy({label:'上传 '+file.name,done:0,total:file.size});
-   const result=await uploadFile(call,file,capability,{signal,onProgress});count++;
+   const result=await uploadFile(call,file,fileTransfer,{signal,onProgress});count++;
    if(mounted.current){setFiles(previous=>[result,...previous.filter(entry=>entry.id!==result.id)]);onUploaded?.(result,file);}
   }
   if(mounted.current)setNotice(onUploaded?`${count} 个文件已加入聊天附件。`:`${count} 个文件已保存到本机，可点击“加入聊天”。`);
- });};
+ });
  useImperativeHandle(ref,()=>({upload}));
  const download=(name,method,params)=>run('下载 '+name,async(signal,onProgress)=>{
   const result=await downloadFile(call,method,params,{signal,onProgress});saveDownload(result);if(mounted.current)setNotice('已交给浏览器保存：'+result.name);
@@ -48,7 +48,7 @@ export default function FileTransfer({ref,open,onClose,call,capability,online,it
  return <div className="modal-backdrop" onClick={onClose}><section ref={dialog} tabIndex={-1} className="transfer-modal" role="dialog" aria-modal="true" aria-label="传输文件" onClick={e=>e.stopPropagation()} onKeyDown={keyDown}>
   <header><h2>传输文件</h2><button aria-label="关闭文件传输" onClick={onClose}>×</button></header>
   <p className="transfer-hint">上传到运行 Codex 的电脑，或将文件下载到当前设备。每个文件最大 64 MB。</p>
-  {!online?<p className="transfer-warning" role="status">本机尚未连接，请保持 Codex Forge 和网页聊天插件运行。</p>:!supported&&<p className="transfer-warning" role="status">当前本机插件尚未支持上传，请更新“网页聊天”插件后重连。聊天中的文件仍可下载。</p>}
+  {!online&&!busy?<p className="transfer-warning" role="status">本机尚未连接，请保持 Codex Forge 和网页聊天插件运行。</p>:online&&!supported&&!busy&&<p className="transfer-warning" role="status">当前本机插件尚未支持上传，请更新“网页聊天”插件后重连。聊天中的文件仍可下载。</p>}
   <div className="transfer-upload"><input ref={picker} hidden type="file" multiple onChange={e=>{const selected=[...e.target.files];e.target.value='';if(selected.length)void upload(selected);}}/><button className="primary" disabled={!online||!supported||!!busy} onClick={()=>picker.current.click()}>选择文件上传</button><span>支持任意文件格式</span></div>
   {busy&&<div className="transfer-progress" role="status"><div><span>{busy.label}</span><button onClick={()=>operation.current?.abort()}>取消传输</button></div><progress max={busy.total||1} value={busy.done}/><small>{fileSize(busy.done)} / {fileSize(busy.total)} · {busy.total?Math.round(busy.done/busy.total*100):0}%</small></div>}
   {error&&<p className="error-text" role="alert">{error}</p>}{notice&&<p className="transfer-notice" role="status">{notice}</p>}

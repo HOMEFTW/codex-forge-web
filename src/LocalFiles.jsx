@@ -8,7 +8,7 @@ function humanError(error){
  return ({EPERM:'没有操作权限，或文件正在使用',EACCES:'当前系统账户无权访问此位置',ENOENT:'文件或目录不存在，请刷新',EEXIST:'已有同名项目',EBUSY:'文件正在使用',ENOSPC:'磁盘空间不足'})[error.code]||error.message;
 }
 
-export default function LocalFiles({call,capability,online,onClose,onAttach,Icon}){
+export default function LocalFiles({call,prepareUpload,capability,online,onClose,onAttach,Icon}){
  const dialog=useRef(null),input=useRef(null),transfer=useRef(null),list=useRef(null);
  const [page,setPage]=useState({path:'',entries:[]}),[address,setAddress]=useState(''),[filter,setFilter]=useState('');
  const [selected,select]=useState(null),[moving,setMoving]=useState(null),[action,setAction]=useState(null),[name,setName]=useState('');
@@ -17,7 +17,7 @@ export default function LocalFiles({call,capability,online,onClose,onAttach,Icon
  const run=async task=>{
   if(busy)return;
   setBusy(true);setError('');setNotice('');
-  try{await task();}catch(e){setError(humanError(e));}
+  try{await task();}catch(e){if(e.name==='AbortError')setNotice('传输已取消');else setError(humanError(e));}
   finally{setProgress(null);setBusy(false);transfer.current=null;}
  };
  async function load(path,search='',cursor=0){
@@ -32,8 +32,9 @@ export default function LocalFiles({call,capability,online,onClose,onAttach,Icon
   return()=>{transfer.current?.abort();el.close();};
  },[]);
  useEffect(()=>{
-  if(available)browse('');
-  else {setAction(null);setMoving(null);select(null);transfer.current?.abort();}
+  if(available){
+   if(!busy)browse(page.path,filter);
+  }else {setAction(null);setMoving(null);select(null);}
  },[available]);
  function prompt(type){
   setError('');setNotice('');setAction({type,item:selected});setName(type==='rename'?selected.name:'');
@@ -54,11 +55,16 @@ export default function LocalFiles({call,capability,online,onClose,onAttach,Icon
   return {signal:controller.signal,onProgress:(done,total)=>setProgress({label,done,total})};
  }
  async function upload(files){
+  const waiting=options('等待连接，已保留所选文件');
+  waiting.onProgress(0,0);
+  const {localFiles}=await prepareUpload(waiting.signal);
+  waiting.signal.throwIfAborted();
+  if(localFiles?.version!==1)throw Error('请更新桌面端的网页聊天连接器后再上传');
   let count=0;
   try{
    const local=(method,params)=>call(method.replace('transfer/','files/'),{...params,path:page.path});
    for(const file of files){
-    await uploadFile(local,file,capability,options('上传 '+file.name));count++;
+    await uploadFile(local,file,localFiles,options('上传 '+file.name));count++;
     if(transfer.current.signal.aborted)break;
    }
   }finally{
@@ -72,6 +78,7 @@ export default function LocalFiles({call,capability,online,onClose,onAttach,Icon
  const removing=['trash','permanent'].includes(action?.type);
  return <dialog className="local-files" ref={dialog} aria-label="本机文件" onCancel={e=>{e.preventDefault();if(busy)return;if(action)setAction(null);else onClose();}}>
   <header><Icon name="computer" size={21}/><h2>本机文件</h2><button aria-label="关闭文件管理" disabled={busy&&!transfer.current} onClick={onClose}><Icon name="close"/></button></header>
+  <input hidden type="file" multiple ref={input} onChange={e=>{const files=Array.from(e.target.files);e.target.value='';if(files.length)run(()=>upload(files));}}/>
   {!available?<p role="status">{online?'请更新桌面端的网页聊天连接器和中转服务后使用文件管理。':'等待本机连接。'}</p>:<>
    <div className="local-workspace" inert={!!action||busy}>
     <form className="local-path" onSubmit={e=>{e.preventDefault();browse(address);}}>
@@ -83,7 +90,6 @@ export default function LocalFiles({call,capability,online,onClose,onAttach,Icon
     <div className="local-tools">
      <button disabled={!page.path} onClick={()=>prompt('mkdir')}><Icon name="plus" size={15}/>新建文件夹</button>
      <button disabled={!page.path} onClick={()=>input.current.click()}><Icon name="arrow" size={15}/>上传</button>
-     <input hidden type="file" multiple ref={input} onChange={e=>{const files=Array.from(e.target.files);e.target.value='';if(files.length)run(()=>upload(files));}}/>
      {page.path&&<form onSubmit={e=>{e.preventDefault();browse(page.path,filter);}}><input aria-label="筛选文件" placeholder="在此目录搜索" value={filter} onChange={e=>setFilter(e.target.value)}/><button aria-label="搜索目录"><Icon name="search" size={16}/></button></form>}
     </div>
     <div className="local-list" ref={list} aria-label="目录内容">
@@ -118,9 +124,9 @@ export default function LocalFiles({call,capability,online,onClose,onAttach,Icon
      <div><button type="button" autoFocus={removing} disabled={busy} onClick={()=>{setAction(null);setError('');}}>取消</button>
       <button className={removing?'local-danger':'local-primary'} disabled={disabled||!removing&&!name}>{actions[action.type]}</button></div>
    </form></div>}
+  </>}
    {progress?<div className="local-progress" role="status"><span>{progress.label}</span><progress value={progress.done} max={progress.total||1}/>{fileSize(progress.done)} / {fileSize(progress.total)}<button onClick={()=>transfer.current?.abort()}>取消</button></div>:!action&&<>
     {error&&<p role="alert">{error}</p>}{(busy||notice)&&<p role="status">{busy?'处理中…':notice}</p>}
    </>}
-  </>}
  </dialog>;
 }

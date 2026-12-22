@@ -26,6 +26,12 @@ function createConnector(forge, options = {}) {
     return thread && !thread.projectId && removals().has(thread.id) ? {...thread,projectDetached:true} : thread;
   }
   let config, socket, retry, stopped = false, connecting = false, cursor = 0, epoch = null, failure = null, controller;
+  // The relay sends a ping every 25s. A half-open TCP socket can stay OPEN
+  // indefinitely after the relay has already dropped this device.
+  const heartbeatTimeoutMs = options.heartbeatTimeoutMs ?? 75000;
+  const log = (level, message) => forge.log?.(level, message);
+  // Only record fixed diagnostics and codes, never peer-supplied reasons or URLs.
+  const codeOf = error => /^[A-Z][A-Z0-9_]{1,63}$/.test(error?.code) ? error.code : 'UNKNOWN';
   const completed = new Map(), predictionViews = new Set(), pluginClients = new Set(); let attempts = 0;
   let approvalAttempts = new Map();
   function setEpoch(next) {
@@ -143,26 +149,53 @@ function createConnector(forge, options = {}) {
           } else send({ type: 'event', event });
         }
       }
-    } catch (error) { if (!signal.aborted) { failure = errorValue(error).message; socket?.close(1011, '宿主事件连接中断'); } }
+    } catch (error) { if (!signal.aborted) {
+      failure = errorValue(error).message;
+      log('warning', '宿主事件连接中断（' + codeOf(error) + '）');
+      socket?.close(1011, '宿主事件连接中断');
+    } }
   }
-  function schedule() {
+  function schedule(reason) {
     if (stopped || !config) return;
-    clearTimeout(retry); retry = setTimeout(connect, Math.min(30000, 1000 * 2 ** Math.min(attempts++, 5))); retry.unref?.();
+    const delay = Math.min(30, 2 ** Math.min(attempts++, 5));
+    log('warning', reason + '，' + delay + ' 秒后第 ' + attempts + ' 次重连');
+    clearTimeout(retry); retry = setTimeout(connect, delay * 1000); retry.unref?.();
   }
   // Background sockets belong to activation, beyond a configure/reconnect RPC's lifetime.
   const connect = AsyncResource.bind(async function connect() {
     if (stopped || connecting || socket?.readyState === WebSocket.OPEN || !config) return;
     connecting = true; clearTimeout(retry);
+    controller = new AbortController();
+    const {signal} = controller;
     try {
-      const boot = await forge.request('remoteChat.bootstrap', {});
+      const boot = await forge.request('remoteChat.bootstrap', {}, {signal});
+      if (signal.aborted) return;
       localFilesAvailable=boot.localTrash===true;
-      if (!boot.connected) throw Error('本机 Codex 连接尚未就绪');
+      if (!boot.connected) throw Object.assign(Error('本机 Codex 连接尚未就绪'), {code:'HOST_NOT_READY'});
       cursor = boot.cursor; setEpoch(boot.connectionEpoch);
       const url = config.url.replace(/^http/, 'ws') + '/ws/device';
       const ws = new WebSocket(url, { headers: { Authorization: `Bearer ${config.token}` }, maxPayload: 2 * 1024 * 1024, handshakeTimeout: 15000 });
       socket = ws;
-      ws.on('open', () => { connecting = false; attempts = 0; failure = null; controller = new AbortController(); void events(controller.signal); });
+      let heartbeat, reason;
+      const watch = () => {
+        if (socket !== ws || ws.readyState !== WebSocket.OPEN) return;
+        clearTimeout(heartbeat);
+        heartbeat = setTimeout(() => {
+          if (socket !== ws || ws.readyState !== WebSocket.OPEN) return;
+          reason = failure = '中转心跳超时（' + heartbeatTimeoutMs / 1000 + ' 秒）';
+          ws.terminate();
+        }, heartbeatTimeoutMs);
+        heartbeat.unref?.();
+      };
+      ws.on('open', () => {
+        if (socket !== ws) return;
+        log('info', attempts ? '中转重连成功（第 ' + attempts + ' 次）' : '中转连接成功');
+        connecting = false; attempts = 0; failure = null;
+        watch(); void events(signal);
+      });
+      ws.on('ping', watch);
       ws.on('message', bytes => {
+        if (socket !== ws) return;
         let message; try { message = JSON.parse(bytes.toString()); } catch { ws.close(1007); return; }
         if(message.type==='browser/closed'){files.close(message.clientId);void closePrediction(message.clientId);void closePlugins(message.clientId);return;}
         if (message.type !== 'call') return;
@@ -185,11 +218,25 @@ function createConnector(forge, options = {}) {
           send({type:'reply',id,...value});
         });
       });
-      ws.on('error', error => { failure = error.code === 'UNABLE_TO_VERIFY_LEAF_SIGNATURE' ? 'HTTPS 证书验证失败' : error.message; });
-      ws.on('close', () => { if (socket !== ws) return; connecting = false; controller?.abort(); files.close(); socket = null; void closePredictions(); void closePluginClients(); schedule(); });
-    } catch (error) { connecting = false; failure = errorValue(error).message; schedule(); }
+      ws.on('error', error => {
+        if (socket !== ws) return;
+        reason ??= '中转连接错误（' + codeOf(error) + '）';
+        failure = error.code === 'UNABLE_TO_VERIFY_LEAF_SIGNATURE' ? 'HTTPS 证书验证失败' : error.message;
+      });
+      ws.on('close', code => {
+        clearTimeout(heartbeat);
+        if (socket !== ws) return;
+        connecting = false; controller.abort(); files.close(); socket = null;
+        void closePredictions(); void closePluginClients();
+        schedule(reason || '中转连接关闭（' + code + '）');
+      });
+    } catch (error) {
+      if (signal.aborted) return;
+      connecting = false; failure = errorValue(error).message;
+      schedule('连接初始化失败（' + codeOf(error) + '）');
+    }
   });
-  async function stop() { stopped = true; clearTimeout(retry); controller?.abort(); transfers.stop(); files.close(); const ws = socket; socket = null; ws?.close(1000, '插件已停用'); ws?.terminate(); connecting = false; await Promise.all([closePredictions(),closePluginClients()]); }
+  async function stop() { stopped = true; clearTimeout(retry); attempts = 0; controller?.abort(); transfers.stop(); files.close(); const ws = socket; socket = null; ws?.close(1000, '插件已停用'); ws?.terminate(); connecting = false; await Promise.all([closePredictions(),closePluginClients()]); }
   async function configure(value) {
     const next = validate(value); await stop();
     fs.mkdirSync(path.dirname(connectionFile), { recursive: true, mode: 0o700 });
