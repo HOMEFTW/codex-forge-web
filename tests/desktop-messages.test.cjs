@@ -7,7 +7,7 @@ const user={type:'userMessage',id:'user',turnId:'turn',content:[{type:'text',tex
 const chunk='Chunk ID: 12abc\nWall time: 0.5 seconds\nProcess exited with code 0\nOriginal token count: 3\nOutput:\n';
 function component(file){
  const m={exports:{}};
- vm.runInNewContext(buildSync({entryPoints:[path.join(__dirname,'../src/'+file+'.jsx')],bundle:true,platform:'node',format:'cjs',write:false,external:['react']}).outputFiles[0].text,{module:m,exports:m.exports,require,URL,console});
+ vm.runInNewContext(buildSync({entryPoints:[path.join(__dirname,'../src/'+file+'.jsx')],bundle:true,platform:'node',format:'cjs',write:false,external:['react','react-dom']}).outputFiles[0].text,{module:m,exports:m.exports,require,URL,console});
  return m.exports;
 }
 test('desktop attachments match only the complete envelope, including filenames, and are available to the authorized item reader',()=>{

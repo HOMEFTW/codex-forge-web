@@ -1,6 +1,6 @@
 const {test}=require('node:test'),assert=require('node:assert/strict'),{buildSync}=require('esbuild'),vm=require('node:vm'),path=require('node:path');
 const React=require('react'),{renderToStaticMarkup}=require('react-dom/server');
-function load(file){const m={exports:{}};vm.runInNewContext(buildSync({entryPoints:[path.resolve(__dirname,'../src/'+file)],bundle:true,platform:'node',format:'cjs',write:false,external:['react']}).outputFiles[0].text,{module:m,exports:m.exports,require,URL,console,TextDecoder,atob});return m.exports;}
+function load(file){const m={exports:{}};vm.runInNewContext(buildSync({entryPoints:[path.resolve(__dirname,'../src/'+file)],bundle:true,platform:'node',format:'cjs',write:false,external:['react','react-dom']}).outputFiles[0].text,{module:m,exports:m.exports,require,URL,console,TextDecoder,atob});return m.exports;}
 const {default:Item,FileChanges,DataView,SearchResults}=load('TranscriptItem.jsx');
 const {default:RichText}=load('RichText.jsx');
 const render=(Component,props)=>renderToStaticMarkup(React.createElement(Component,props));
@@ -167,4 +167,18 @@ test('native file citations and transfer links display compact filenames without
  assert.match(html,/图纸 \[1\].pdf/);assert.match(html,/图纸二.pdf/);
  assert.doesNotMatch(html,/Users|transfers|%E|本机文件/);
  assert.match(render(Item,{item:{type:'userMessage',text:'普通的 [文字](https://example.org)'}}),/\[文字\]/);
+});
+
+test('conversation images begin as ordered thumbnails and preserve text between sets',()=>{
+ const url='data:image/png;base64,AAAA',other='data:image/png;base64,BBBB';
+ const html=render(Item,{item:{type:'userMessage',id:'user',content:[{type:'image',url},{type:'input_image',image_url:{url:other}}]}});
+ assert.match(html,/class="user-images"/);
+ assert.equal((html.match(/media-thumb/g)||[]).length,2);
+ assert(html.indexOf(url)<html.indexOf(other));
+ const message=render(RichText,{text:'![one]('+url+')\n\n![two]('+other+')\ntext ![inline]('+other+')'});
+ assert.match(message,/alt="one".*?<\/figure><figure.*?alt="two".*?text <span data-inline-media="0"/);
+ assert.equal((message.match(/media-thumb/g)||[]).length,2);
+ assert.doesNotMatch(message,/dialog|media-expanded/);
+ const generated=render(Item,{item:{id:'g',type:'imageGeneration',result:url,status:'completed'}});
+ assert.match(generated,/generation-card.*media-thumb/);
 });

@@ -1,6 +1,6 @@
 const {test}=require('node:test'),assert=require('node:assert/strict'),{buildSync}=require('esbuild'),vm=require('node:vm'),path=require('node:path');
 const React=require('react'),{renderToStaticMarkup}=require('react-dom/server');
-function load(){const m={exports:{}};vm.runInNewContext(buildSync({entryPoints:[path.resolve(__dirname,'../src/Transcript.jsx')],bundle:true,platform:'node',format:'cjs',write:false,external:['react']}).outputFiles[0].text,{module:m,exports:m.exports,require,URL,console});return m.exports;}
+function load(){const m={exports:{}};vm.runInNewContext(buildSync({entryPoints:[path.resolve(__dirname,'../src/Transcript.jsx')],bundle:true,platform:'node',format:'cjs',write:false,external:['react','react-dom']}).outputFiles[0].text,{module:m,exports:m.exports,require,URL,console});return m.exports;}
 const items=[
  {id:'u',type:'userMessage',turnId:'T',content:[{type:'text',text:'请修复页面'}]},
  {id:'r',type:'reasoning',turnId:'T',summary:['检查代码']},

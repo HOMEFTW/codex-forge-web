@@ -1,5 +1,5 @@
 const {test}=require('node:test'),assert=require('node:assert/strict'),{buildSync}=require('esbuild'),vm=require('node:vm');
-const moduleValue={exports:{}};vm.runInNewContext(buildSync({entryPoints:[require('node:path').resolve(__dirname,'../src/Approval.jsx')],bundle:true,platform:'node',format:'cjs',write:false,external:['react']}).outputFiles[0].text,{module:moduleValue,exports:moduleValue.exports,require});
+const moduleValue={exports:{}};vm.runInNewContext(buildSync({entryPoints:[require('node:path').resolve(__dirname,'../src/Approval.jsx')],bundle:true,platform:'node',format:'cjs',write:false,external:['react','react-dom']}).outputFiles[0].text,{module:moduleValue,exports:moduleValue.exports,require});
 const {formContent,elicitationPersistenceOptions,elicitationResult,default:Approval}=moduleValue.exports,React=require('react'),{renderToStaticMarkup}=require('react-dom/server');
 const render=request=>renderToStaticMarkup(React.createElement(Approval,{request,onRespond(){throw Error('Rendering must not approve a request');}}));
 test('MCP forms preserve boolean false and numeric answers, and special approvals stay on desktop',()=>{

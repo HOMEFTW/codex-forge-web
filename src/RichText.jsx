@@ -1,3 +1,4 @@
+import {createPortal} from 'react-dom';
 import React,{useEffect,useMemo,useRef,useState} from 'react';
 import {fileCitations,fileName,uploadLinks} from '../shared/file-references.cjs';
 import MarkdownIt from 'markdown-it';
@@ -43,11 +44,11 @@ md.core.ruler.after('inline','task-checkboxes',state=>{
 md.renderer.rules.task_checkbox=(tokens,index)=>`<input class="task-checkbox" type="checkbox" disabled aria-label="${tokens[index].meta.checked?'已完成':'未完成'}"${tokens[index].meta.checked?' checked':''}> `;
 const link=md.renderer.rules.link_open||((tokens,index,options,env,self)=>self.renderToken(tokens,index,options));
 md.renderer.rules.link_open=(tokens,index,options,env,self)=>{tokens[index].attrSet('target','_blank');tokens[index].attrSet('rel','noopener noreferrer');return link(tokens,index,options,env,self);};
-const image=md.renderer.rules.image;
-md.renderer.rules.image=(tokens,index,options,env,self)=>{
- const ref=tokens[index].attrGet('src');
- if(localReference(ref))return `<button class="file-reference" data-reference="${md.utils.escapeHtml(ref)}">${md.utils.escapeHtml(tokens[index].content||'查看图片')}</button>`;
- return imageUrl(ref)?image(tokens,index,options,env,self):`<span>${md.utils.escapeHtml(tokens[index].content||'图片不可用')}</span>`;
+md.renderer.rules.image=(tokens,index,options,env)=>{
+ const token=tokens[index],source=token.attrGet('src');
+ if(!localReference(source)&&!imageUrl(source))return '<span>'+md.utils.escapeHtml(token.content||'图片不可用')+'</span>';
+ const slot=env.images.push({source,label:token.content||'图片'})-1;
+ return '<span data-inline-media="'+slot+'"></span>';
 };
 
 export function CopyButton({text,label='复制',className='copy-control',failureLabel='复制失败，请手动选择文字'}) {
@@ -72,7 +73,7 @@ export function CodeBlock({language='',text='',complete=true}) {
 }
 
 export function Media({source,onFile,label='图片',kind='image',auto=true}) {
- const ref=useRef(),[file,setFile]=useState(null),[error,setError]=useState(''),[busy,setBusy]=useState(false),[expanded,setExpanded]=useState(false);
+ const ref=useRef(),[file,setFile]=useState(null),[error,setError]=useState(''),[busy,setBusy]=useState(false),[stage,setStage]=useState('thumb');
  const load=async()=>{setBusy(true);setError('');try{setFile(await onFile(source,true));}catch(e){setError(e.message);}finally{setBusy(false);}};
  useEffect(()=>()=>{if(file?.url)URL.revokeObjectURL(file.url);},[file]);
  useEffect(()=>{
@@ -80,10 +81,18 @@ export function Media({source,onFile,label='图片',kind='image',auto=true}) {
   const observer=new IntersectionObserver(entries=>{if(entries.some(x=>x.isIntersecting)){observer.disconnect();void load();}},{rootMargin:'100px'});observer.observe(ref.current);return()=>observer.disconnect();
  },[source,onFile,auto,file,error,busy]);
  const url=file?.url||(kind==='image'?imageUrl(source):safeUrl(source)||(/^data:audio\/[\w.+-]+;base64,/.test(source||'')?source:null));
- useEffect(()=>{if(!expanded)return;const close=e=>{if(e.key==='Escape')setExpanded(false);};document.addEventListener('keydown',close);return()=>document.removeEventListener('keydown',close);},[expanded]);
- return <figure ref={ref} className={'media-card '+(expanded?'media-expanded':'')}>
-  {url?kind==='audio'?<audio controls preload="none" src={url}/>:<button className="image-button" aria-label={expanded?'收起图片':'放大图片'} onClick={()=>setExpanded(v=>!v)}><img src={url} alt={label} loading="lazy" onError={()=>setError('图片未能加载，请下载后查看。')}/></button>:<button disabled={busy||!onFile} onClick={load}>{busy?'正在读取…':label.startsWith('查看')?label:`查看${label}`}</button>}
-  <figcaption>{label}{expanded&&<button onClick={()=>setExpanded(false)}>关闭</button>}{file&&<a href={file.url} download={file.name}>下载</a>}</figcaption>{error&&<p className="error-text">{error} <button onClick={load}>重试</button></p>}
+ const thumb=kind==='image'&&url&&!error&&stage==='thumb';
+ const viewer=stage==='viewer';
+ const dialog=useRef();
+ useEffect(()=>{if(viewer)dialog.current?.showModal();},[viewer]);
+ return <figure ref={ref} className={'media-card'+(thumb?' media-thumb':kind==='image'?' media-preview':'')}>
+  {url?kind==='audio'?<audio controls preload="none" src={url}/>:<button className="image-button" title={label} aria-label={thumb?'放大图片':'进入看图模式'} onClick={()=>setStage(thumb?'preview':'viewer')}><img src={url} alt={label} loading="lazy" onError={()=>setError('图片未能加载，请下载后查看。')}/></button>:<button disabled={busy||!onFile} onClick={load}>{busy?'正在读取…':label.startsWith('查看')?label:`查看${label}`}</button>}
+  <figcaption>{label}{stage!=='thumb'&&<button onClick={()=>setStage('thumb')}>收起图片</button>}{file&&<a href={file.url} download={file.name}>下载</a>}</figcaption>
+  {error&&<p className="error-text">{error} <button onClick={load}>重试</button></p>}
+  {viewer&&<dialog ref={dialog} className="media-expanded" aria-label={label} onClose={()=>setStage('preview')}>
+   <button className="image-button" aria-label="退出看图模式" onClick={()=>dialog.current.close()}><img src={url} alt={label}/></button>
+   <div className="viewer-actions">{label}<button onClick={()=>dialog.current.close()}>关闭</button>{file&&<a href={file.url} download={file.name}>下载</a>}</div>
+  </dialog>}
  </figure>;
 }
 
@@ -105,8 +114,17 @@ function Markdown({text,onFile,sources=[]}) {
  const [error,setError]=useState('');
  // Citation identifiers are labels only unless the host supplied an actual source URL.
  const content=text.replace(/\uE200cite\uE202([^\uE201]+)\uE201/g,(_,ids)=>ids.split('\uE202').map(id=>{const source=sources.find(s=>s.ref===id);return source?`[${source.title.replace(/[\[\]]/g,'')}](${encodeURI(source.url)})`:`〔来源 ${id}〕`;}).join(' '));
- const {html,citations}=useMemo(()=>{const citations=[];return {html:md.render(content,{citations}),citations};},[content]);
- return <><div className="markdown" onClick={async e=>{const target=e.target.closest('[data-citation],[data-reference],a');if(!target||!onFile)return;if(target.dataset.citation!=null){setError('');try{await onFile(citations[Number(target.dataset.citation)]);}catch(err){setError(err.message);}return;}const ref=target.dataset.reference||target.getAttribute('href');if(!localReference(ref))return;e.preventDefault();const refs=[...text.matchAll(/\]\((?:<([^>]+)>|([^\s)]+))(?:\s+"[^"]*")?\)/g)].map(m=>m[1]||m[2]);const original=refs.find(x=>{try{return decodeURIComponent(x)===decodeURIComponent(ref);}catch{return x===ref;}})||ref;try{await onFile(original);}catch(error){setError(error.message);}}} dangerouslySetInnerHTML={{__html:html}}/>{error&&<p className="error-text">{error}</p>}</>;
+ const {markup,citations,images}=useMemo(()=>{
+  const citations=[],images=[];
+  return {markup:{__html:md.render(content,{citations,images})},citations,images};
+ },[content]);
+ const [slots,setSlots]=useState([]);
+ const mount=useMemo(()=>node=>{
+  if(node)setSlots(images.length?Array.from(node.querySelectorAll('[data-inline-media]')):[]);
+ },[images]);
+ return <><div ref={mount} className="markdown" onClick={async e=>{const target=e.target.closest('[data-citation],[data-reference],a');if(!target||!onFile)return;if(target.dataset.citation!=null){setError('');try{await onFile(citations[Number(target.dataset.citation)]);}catch(err){setError(err.message);}return;}const ref=target.dataset.reference||target.getAttribute('href');if(!localReference(ref))return;e.preventDefault();const refs=[...text.matchAll(/\]\((?:<([^>]+)>|([^\s)]+))(?:\s+"[^"]*")?\)/g)].map(m=>m[1]||m[2]);const original=refs.find(x=>{try{return decodeURIComponent(x)===decodeURIComponent(ref);}catch{return x===ref;}})||ref;try{await onFile(original);}catch(error){setError(error.message);}}} dangerouslySetInnerHTML={markup}/>
+ {images.map((image,i)=>slots[i]&&createPortal(<Media {...image} onFile={onFile}/>,slots[i],String(i)))}
+ {error&&<p className="error-text">{error}</p>}</>;
 }
 
 export default function RichText({text='',onFile,onOpenThread,sources}) {
@@ -117,6 +135,7 @@ export default function RichText({text='',onFile,onOpenThread,sources}) {
   if(block.type==='visualization')return <VisualFile key={i} {...block} onFile={onFile}/>;
   if(block.type==='directive')return <Directive key={i} {...block} onFile={onFile} onOpenThread={onOpenThread}/>;
   if(block.type==='plan')return <section className="module-card proposed-plan" key={i}><div className="module-heading">执行计划</div><Markdown text={block.text} onFile={onFile}/></section>;
+  if(!block.text.trim())return null;
   return <Markdown key={i} text={block.text} onFile={onFile} sources={sources}/>;
  })}</div>;
 }

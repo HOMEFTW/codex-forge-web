@@ -2,7 +2,7 @@
 
 在手机上看到家里电脑的 Codex 正在等审批，打开网页就能查看命令、确认请求，再接着聊。聊天记录、模型调用和文件操作都由正在运行的 [Codex Forge 桌面端](https://github.com/HOMEFTW/codex-forge) 管理。
 
-**[下载 Web 0.10.15 部署包](https://github.com/HOMEFTW/codex-forge-web/releases/download/v0.10.15/Codex-Forge-Web-0.10.15.zip)** · [部署指南](docs/DEPLOYMENT.md) · [更新已有服务](docs/DEPLOYMENT.md#更新网页和中转) · [下载桌面端](https://github.com/HOMEFTW/codex-forge/releases/latest)
+**[下载最新发布的 Web 部署包](https://github.com/HOMEFTW/codex-forge-web/releases/latest)** · [部署指南](docs/DEPLOYMENT.md) · [更新已有服务](docs/DEPLOYMENT.md#更新网页和中转) · [下载桌面端](https://github.com/HOMEFTW/codex-forge/releases/latest)
 
 ```text
 手机或电脑浏览器  ── HTTPS / WSS ──►  自己的中转服务器  ◄── WSS ──  Windows 上的 Forge
@@ -30,7 +30,7 @@
 | 已经配对，准备升级 | [更新网页和中转](docs/DEPLOYMENT.md#更新网页和中转)，保留设备令牌与当前口令。桌面端通过 Forge 单独升级 |
 | 网页能打开，收不到消息 | 先检查页面是否显示「本机已连接」，再看[常见问题](#常见问题) |
 
-Web 与桌面分别发布。建议将 Web 和 Forge 桌面端一起升级到 0.10.15。模型目录、插件和审批能力由连接的桌面提供。
+Web 与桌面分别发布。当前源码版本为 0.10.16，建议配合 Forge 桌面版 0.10.16 使用。模型目录、插件和审批能力由连接的桌面提供。
 
 新建网页会话跟随桌面审批模式及工作区权限。已有会话可在输入框下切换自动或人工审批，下一轮生效。标签页会显示全部会话的待审批数量。
 

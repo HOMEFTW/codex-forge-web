@@ -1,6 +1,6 @@
 const {test}=require('node:test'),assert=require('node:assert/strict'),{buildSync}=require('esbuild'),vm=require('node:vm'),path=require('node:path');
 const React=require('react'),{renderToStaticMarkup}=require('react-dom/server');
-function load(file){const m={exports:{}};vm.runInNewContext(buildSync({entryPoints:[path.resolve(__dirname,'../src/'+file)],bundle:true,platform:'node',format:'cjs',write:false,external:['react']}).outputFiles[0].text,{module:m,exports:m.exports,require,URL,console,TextDecoder,atob});return m.exports;}
+function load(file){const m={exports:{}};vm.runInNewContext(buildSync({entryPoints:[path.resolve(__dirname,'../src/'+file)],bundle:true,platform:'node',format:'cjs',write:false,external:['react','react-dom']}).outputFiles[0].text,{module:m,exports:m.exports,require,URL,console,TextDecoder,atob});return m.exports;}
 const {default:Item}=load('TranscriptItem.jsx'),{default:Transcript}=load('Transcript.jsx');
 const output='<codex_delegation>\n  <source_thread_id>source-A</source_thread_id>\n  <input>请核对 &lt;button&gt; &amp; 返回结果</input>\n</codex_delegation>';
 // Shape observed in native thread/items/list, without private message content.
