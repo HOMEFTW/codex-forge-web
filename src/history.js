@@ -17,9 +17,20 @@ export async function loadHistoryPage(call,threadId,cursor=null) {
       if(!page.data?.length)return {items,nextCursor:null};
       position={turnId:page.data[0].id,turnsCursor:page.nextCursor||null};
     }
-    const page=await call('thread/items/list',{threadId,turnId:position.turnId,limit:30,sortDirection:'desc',deferOutput:{commandExecution:true,mcpToolCall:true},...(position.itemCursor?{cursor:position.itemCursor}:{})});
+    // Retry only the rejected read, using the same turn and cursor. This also
+    // works with older connectors that return complete tool results.
+    let page,limit=position.itemLimit||30;
+    for(;;){
+      try{
+        page=await call('thread/items/list',{threadId,turnId:position.turnId,limit,sortDirection:'desc',deferOutput:{commandExecution:true,mcpToolCall:true},...(position.itemCursor?{cursor:position.itemCursor}:{})});
+        break;
+      }catch(error){
+        if(error.code!=='OUTPUT_LIMIT'||limit===1)throw error;
+        limit=Math.floor(limit/2);
+      }
+    }
     items=[...[...(page.data||[])].reverse(),...items];
-    if(page.nextCursor)return {items,nextCursor:{...position,itemCursor:page.nextCursor}};
+    if(page.nextCursor)return {items,nextCursor:{...position,itemCursor:page.nextCursor,itemLimit:limit}};
     if(!position.turnsCursor)return {items,nextCursor:null};
     position={turnsCursor:position.turnsCursor};
   }

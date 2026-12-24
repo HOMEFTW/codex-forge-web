@@ -86,5 +86,27 @@ test('real native app-server round trip through relay and plugin preserves histo
  const other=await call('thread/start',{cwd:h.root,model:'gpt-6.2-sol'});
  await call('thread/compact/start',{threadId:other.thread.id});
  await assert.rejects(call('command/exec',{command:'whoami'}),/不支持/);
+ // Exercise the real relay, connector, title bridge and native title persistence.
+ // The desktop metadata service is simulated, so no provider receives the fixture.
+ const readTitle=async()=> (await call('thread/read',{threadId,includeTurns:false})).thread;
+ const provisional=(await readTitle()).preview.trim().replace(/\s+/g,' ').slice(0,60).trim();
+ await call('thread/name/set',{threadId,name:provisional});
+ const manager={
+  threadStore:{async hydrateActiveThread(id){assert.equal(id,threadId);}},
+  async getCachedConversationMetadata(){return {title:(await readTitle()).name,cwd:h.root};},
+  async setThreadTitle(id,title,options){
+   assert.equal(id,threadId);assert.deepEqual(options.expectedServerTitles,[provisional]);
+   await h.request('thread/name/set',{threadId,name:title});return 'applied';
+  }
+ };
+ const bridge=require('../../codex-forge/runtime/remote-titles-native.cjs').open({manager,assertCurrent(){}});
+ const instance={resource:{control:{openForgeRemoteTitles:async()=>bridge}}};
+ h.service.managerInstance=instance;h.service.managers={getCurrent:()=>instance};
+ h.service.setTitleService({generateTitle:async()=>({title:'网页标题已恢复'})});
+ const status=(await call('bootstrap')).titleStatus;
+ assert.equal(status.state,'ready');assert.equal(status.canRegenerate,true);
+ assert.deepEqual(await call('regenerateTitle',{threadId}),{title:'网页标题已恢复'});
+ assert.equal((await readTitle()).name,'网页标题已恢复');
+ await assert.rejects(call('regenerateTitle',{threadId}),/当前标题已修改/);
  ws.close();
 });

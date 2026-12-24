@@ -34,3 +34,24 @@ test('token usage stays attached to its thread while switching between conversat
  assert.deepEqual(getThreadUsage(cache,'second'),{used:7,limit:80});
  assert.equal(getThreadUsage(cache,'new'),null);
 });
+
+test('oversized history retries the same cursor, preserves order and retains the smaller page size',async()=>{
+ const {loadHistoryPage}=await import('../src/history.js');
+ const sizes=[];
+ const read=async(method,p)=>{
+  assert.equal(method,'thread/items/list');sizes.push(p.limit);
+  if(p.limit>15)throw Object.assign(Error('too large'),{code:'OUTPUT_LIMIT'});
+  if(p.cursor==='second')return {data:[{item:{id:'a'}}]};
+  assert.equal(p.cursor,'first');
+  return {data:[{item:{id:'c'}},{item:{id:'b'}}],nextCursor:'second'};
+ };
+ const first=await loadHistoryPage(read,'T',{turnId:'turn',itemCursor:'first'});
+ const last=await loadHistoryPage(read,'T',first.nextCursor);
+ assert.deepEqual([...last.items,...first.items].map(row=>row.item.id),['a','b','c']);
+ assert.deepEqual(sizes,[30,15,15]);
+ for(const [code,count] of [['OUTPUT_LIMIT',5],['PERMISSION_DENIED',1]]){
+  let calls=0;
+  await assert.rejects(loadHistoryPage(async()=>{calls++;throw Object.assign(Error('reject'),{code});},'T',{turnId:'turn'}),{code});
+  assert.equal(calls,count);
+ }
+});

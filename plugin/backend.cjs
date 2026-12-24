@@ -88,6 +88,7 @@ function createConnector(forge, options = {}) {
       if(boot.webPlugins&&!clientId)boot.webPlugins={version:1,state:'unavailable',reason:'请更新网页中转服务以使用插件'};
       return {...boot,fileTransfer:capability,...(clientId&&boot.localTrash?{localFiles:localCapability}:{})};
     }
+    if (method === 'regenerateTitle') return forge.request('remoteChat.regenerateTitle',{threadId:params.threadId});
     if (method === 'prediction') {
       if(typeof clientId!=='string'||!/^[a-f0-9-]{36}$/.test(clientId))throw Error('请更新网页中转服务以使用提示词预测');
       if(params?.action==='close'){await closePrediction(clientId);return {closed:true};}

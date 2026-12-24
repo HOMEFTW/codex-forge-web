@@ -406,6 +406,15 @@ function App() {
    report(refreshProjects);
   }
  };
+ const canRegenerateTitle=boot?.titleStatus?.canRegenerate && boot.titleStatus.state==='ready' &&
+  selected?.name && selected.name===selected.preview?.trim().replace(/\s+/g,' ').slice(0,60).trim();
+ const regenerateTitle=async()=>{
+  const threadId=selected.id;
+  setPopover(null);
+  const {title}=await call('regenerateTitle',{threadId});
+  setSelected(prev=>prev?.id===threadId?{...prev,name:title}:prev);
+  await loadThreadsRef.current();
+ };
  const changeTitle=async()=>{const name=prompt('聊天名称',titleOf(selected));if(name?.trim()){await call('thread/name/set',{threadId:selected.id,name:name.trim()});setSelected(prev=>({...prev,name:name.trim()}));await loadThreadsRef.current();}setPopover(null);};
  const toggleArchive=async()=>{await call(archived?'thread/unarchive':'thread/archive',{threadId:selected.id});newChat();await loadThreadsRef.current();};
  const fork=async(clear=false)=>{const result=await call('thread/fork',{threadId:selected.id});await loadThreadsRef.current();await selectThread(result.thread,clear===true);setPopover(null);};
@@ -486,7 +495,7 @@ function App() {
    {mainThreads(threads).sort((a,b)=>Number(pinned.includes(b.id))-Number(pinned.includes(a.id))).map(thread=><button key={thread.id} className={'thread-row '+(selected?.id===thread.id?'selected':'')} onClick={()=>report(()=>selectThread(thread))} title={titleOf(thread)}><span className="thread-label"><span>{pinned.includes(thread.id)&&<span className="pin">◇ </span>}{titleOf(thread)}</span></span>{thread.readState?.firstUnread&&<span className="thread-unread" aria-label="未读" title="未读"/>}{thread.status?.type==='active'&&<span className="running-dot" aria-label="正在运行"/>}{approvals.some(r=>pendingThread(r)===thread.id)&&<span className="attention-dot"/>}</button>)}{!mainThreads(threads).length&&boot&&<p className="empty-project">{query?'没有找到匹配的聊天':'这里还没有聊天'}</p>}{listCursor&&<button className="load-more" onClick={()=>report(()=>loadThreads(true,listCursor))}>加载更多聊天</button>}</div><div className="sidebar-footer"><span className={'connection-dot '+(connection.online?'online':'')}/><span>{connection.online?'本机已连接':connection.connected?'等待本机 Codex':'正在重新连接…'}</span><button aria-label="刷新列表" onClick={()=>report(initialize)}><Icon name="refresh" size={15}/></button><div className="mobile-tools">{lockButton}{screenshotButton}{transferButton}{themeToggle}<button aria-label="设置" onClick={()=>setSettings(true)}><Icon name="settings" size={20}/></button></div></div></aside><div className="sidebar-backdrop" onClick={()=>setSidebar(false)}/></>}
   {agentRoomOpen?<AgentRoomView key={pluginEpoch} call={call} subscribe={subscribePlugins} capability={boot?.webPlugins} online={connection.online} theme={theme} onClose={()=>setAgentRoomOpen(false)} tools={<>{themeToggle}{lockButton}</>}/>:<main className="main"><header className="chat-header"><div className="chat-title">{!sidebar&&<button aria-label="打开侧栏" onClick={()=>setSidebar(true)}><Icon name="sidebar"/></button>}<span>{selected?titleOf(selected):''}</span>{selected&&<small>{shortPath(selected.cwd)}</small>}</div><div className="header-actions"><button aria-label="本机文件" title="本机文件" onClick={()=>setFilesOpen(true)}><Icon name="folder"/></button><button aria-label="查看子代理" title="子代理" onClick={()=>setSidePanel(sidePanel==='agents'?null:'agents')}><Icon name="agents"/></button><button className="plugins-nav-button" aria-label="打开插件" title="Forge 插件" onClick={()=>setPluginsOpen(true)}><Icon name="plugins"/></button>{selected&&<button className="header-project" title={canManageProjects?'管理聊天项目 · '+selected.cwd:selected.cwd} onClick={canManageProjects?editMembership:undefined}><Icon name="folder" size={15}/>{shortPath(selected.cwd)}</button>}{selected&&<div data-popover className="menu-anchor"><button aria-label="聊天菜单" onClick={()=>setPopover(popover==='thread'?null:'thread')}><Icon name="more"/></button>{popover==='thread'&&<div className="popover thread-menu">
    {canManageProjects&&<button onClick={editMembership}>管理聊天项目</button>}
-   <button onClick={()=>report(changeTitle)}>重命名</button><button onClick={()=>togglePin(selected.id)}>{pinned.includes(selected.id)?'取消置顶':'置顶此聊天'}</button><button onClick={()=>report(fork)}>从此聊天分支</button>
+   <button onClick={()=>report(changeTitle)}>重命名</button>{canRegenerateTitle&&<button onClick={()=>report(regenerateTitle)}>重新生成标题</button>}<button onClick={()=>togglePin(selected.id)}>{pinned.includes(selected.id)?'取消置顶':'置顶此聊天'}</button><button onClick={()=>report(fork)}>从此聊天分支</button>
    <CopyButton key={selected.id} text={'codex://threads/'+encodeURIComponent(selected.id)} label="复制会话深度链接" className="thread-copy" failureLabel="复制失败，请重试"/>
    <button onClick={()=>report(toggleArchive)}>{archived?'恢复聊天':'归档聊天'}</button>
   </div>}</div>}</div></header>
