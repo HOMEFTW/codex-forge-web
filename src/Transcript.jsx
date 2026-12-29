@@ -64,8 +64,10 @@ function ProcessGroup({group,live,running,renderItem,onFile}){
 }
 export default function Transcript({items,activeTurn,...props}){
  const groups=groupTranscript(items);
+ const firstInTurn=new Map();
+ for(const item of items)if(!item.synthetic&&item.turnId&&!firstInTurn.has(item.turnId))firstInTurn.set(item.turnId,item.id);
  const current=activeTurn?groups.findLast(group=>group.turnId===activeTurn):null;
- const renderItem=(item,separateImages=false)=><TranscriptItem key={item.id} item={item} streaming={!!activeTurn&&item.turnId===activeTurn} separateImages={separateImages} {...props}/>;
+ const renderItem=(item,separateImages=false)=><TranscriptItem key={item.id} item={item} streaming={!!activeTurn&&item.turnId===activeTurn} separateImages={separateImages} {...props} onEdit={!activeTurn&&firstInTurn.get(item.turnId)===item.id?props.onEdit:null}/>;
  return <>
   {groups.map(group=>group.items?<ProcessGroup key={group.key} group={group} live={!!activeTurn&&group.turnId===activeTurn} running={group===current} renderItem={renderItem} onFile={props.onFile}/>:renderItem(group.item))}
   {activeTurn&&!current&&<div className="working"><span className="running-dot"/>正在处理<span className="working-pulse">…</span></div>}

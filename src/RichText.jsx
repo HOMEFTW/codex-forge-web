@@ -77,7 +77,7 @@ export function Media({source,onFile,label='图片',kind='image',auto=true}) {
  const load=async()=>{setBusy(true);setError('');try{setFile(await onFile(source,true));}catch(e){setError(e.message);}finally{setBusy(false);}};
  useEffect(()=>()=>{if(file?.url)URL.revokeObjectURL(file.url);},[file]);
  useEffect(()=>{
-  if(!auto||!localReference(source)||!onFile||file||error||busy)return;
+  if(!auto||!(localReference(source)||/^forge-tool-image:\d+$/.test(source))||!onFile||file||error||busy)return;
   const observer=new IntersectionObserver(entries=>{if(entries.some(x=>x.isIntersecting)){observer.disconnect();void load();}},{rootMargin:'100px'});observer.observe(ref.current);return()=>observer.disconnect();
  },[source,onFile,auto,file,error,busy]);
  const url=file?.url||(kind==='image'?imageUrl(source):safeUrl(source)||(/^data:audio\/[\w.+-]+;base64,/.test(source||'')?source:null));
@@ -88,7 +88,7 @@ export function Media({source,onFile,label='图片',kind='image',auto=true}) {
  return <figure ref={ref} className={'media-card'+(thumb?' media-thumb':kind==='image'?' media-preview':'')}>
   {url?kind==='audio'?<audio controls preload="none" src={url}/>:<button className="image-button" title={label} aria-label={thumb?'放大图片':'进入看图模式'} onClick={()=>setStage(thumb?'preview':'viewer')}><img src={url} alt={label} loading="lazy" onError={()=>setError('图片未能加载，请下载后查看。')}/></button>:<button disabled={busy||!onFile} onClick={load}>{busy?'正在读取…':label.startsWith('查看')?label:`查看${label}`}</button>}
   <figcaption>{label}{stage!=='thumb'&&<button onClick={()=>setStage('thumb')}>收起图片</button>}{file&&<a href={file.url} download={file.name}>下载</a>}</figcaption>
-  {error&&<p className="error-text">{error} <button onClick={load}>重试</button></p>}
+  {error&&<p className="error-text">{error} {(localReference(source)||/^forge-tool-image:\d+$/.test(source))&&<button onClick={load}>重试</button>}</p>}
   {viewer&&<dialog ref={dialog} className="media-expanded" aria-label={label} onClose={()=>setStage('preview')}>
    <button className="image-button" aria-label="退出看图模式" onClick={()=>dialog.current.close()}><img src={url} alt={label}/></button>
    <div className="viewer-actions">{label}<button onClick={()=>dialog.current.close()}>关闭</button>{file&&<a href={file.url} download={file.name}>下载</a>}</div>

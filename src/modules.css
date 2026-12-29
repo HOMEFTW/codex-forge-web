@@ -50,3 +50,19 @@ dialog.media-expanded:not([open]){display:none}
 
 .generation-card:has(>.media-thumb):not(:has(details[open])){display:inline-flex;flex-direction:column;vertical-align:top;align-items:center;gap:4px;margin:4px 8px 4px 0}
 .generation-card>.media-thumb{margin:0}
+
+.message.user .message-copy{display:flex;align-items:center;gap:8px}
+.message.user:focus-within .message-copy{opacity:1}
+.edit-user{display:inline-flex;align-items:center;gap:4px;color:var(--muted);font:inherit;font-size:12px;border-radius:6px;padding:4px 6px}
+.edit-user:hover,.edit-question footer button:not(.primary):hover{color:var(--text);background:var(--hover)}
+.edit-question{width:min(520px,calc(100vw - 28px));max-height:88dvh;overflow:auto;padding:0;background:var(--surface);color:var(--text);border:1px solid var(--line);border-radius:18px;box-shadow:0 20px 64px #0004}
+.edit-question::backdrop{background:#0007}
+.edit-question form{display:grid;gap:14px;padding:20px}
+.edit-question h2{font-size:17px;margin:0}
+.edit-question textarea{resize:vertical;padding:12px;min-height:120px;height:clamp(120px,26dvh,280px);width:100%;box-sizing:border-box;border-radius:12px;border:1px solid var(--line);background:var(--bg);color:inherit;font:inherit;line-height:1.55}
+.edit-question p,.edit-question small{margin:0;font-size:13px;color:var(--muted);line-height:1.6}
+.edit-question p.error-text{color:#e06b61}
+.edit-question footer{display:flex;justify-content:flex-end;gap:8px}
+.edit-question footer button{padding:9px 14px;border-radius:20px}
+.edit-question footer .primary{background:var(--text);color:var(--bg)}
+@media(hover:none),(max-width:760px){.message.user .message-copy{position:static;opacity:1;padding:2px 0}.edit-user{min-height:36px;padding-inline:10px}.edit-question textarea{font-size:16px}}

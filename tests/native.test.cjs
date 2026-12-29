@@ -108,5 +108,37 @@ test('real native app-server round trip through relay and plugin preserves histo
  assert.deepEqual(await call('regenerateTitle',{threadId}),{title:'网页标题已恢复'});
  assert.equal((await readTitle()).name,'网页标题已恢复');
  await assert.rejects(call('regenerateTitle',{threadId}),/当前标题已修改/);
+ // Edit an earlier question in the same isolated conversation.
+ h.release();
+ const replacement=await call('thread/start',{cwd:h.root,model:'gpt-6.2-sol'});
+ const editId=replacement.thread.id;
+ const ask=async (text,extra=[])=>{
+  const {turn}=await call('turn/start',{threadId:editId,input:[{type:'text',text,text_elements:[]},...extra],model:'gpt-6.2-sol'});
+  await wait(()=>events.some(e=>e.method==='turn/completed'&&e.params.turn.id===turn.id));
+  return turn.id;
+ };
+ const beforeEdit=await ask('retain this prompt');
+ const file=require('node:path').join(h.root,'original.png'),fs=require('node:fs');
+ const bytes=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+rX8sAAAAASUVORK5CYII=','base64');
+ fs.writeFileSync(file,bytes);
+ const original=await ask('edit this prompt',[{type:'localImage',path:file}]);
+ const later=await ask('remove this follow-up');
+ const question=(await call('thread/items/list',{threadId:editId,turnId:original,sortDirection:'asc',limit:1})).data[0].item;
+ const edit={threadId:editId,turnId:original,itemId:question.id,original:'edit this prompt',text:'updated question',settings:{model:'gpt-6.2-sol'},userConfirmed:true,expectedLatestTurnId:later};
+ await assert.rejects(call('editMessage',{...edit,userConfirmed:false}),/确认/);
+ await assert.rejects(call('editMessage',{...edit,expectedLatestTurnId:original}),/更新/);
+ await assert.rejects(call('editMessage',{...edit,itemId:'missing'}),/起始/);
+ fs.renameSync(file,file+'.moved');
+ await assert.rejects(call('editMessage',edit),/路径不存在/);
+ fs.renameSync(file+'.moved',file);
+ assert(!h.wireCalls.some(c=>c.method==='thread/revert'));
+ const edited=await call('editMessage',edit);
+ await wait(()=>events.some(e=>e.method==='turn/completed'&&e.params.turn.id===edited.turn.id));
+ const turns=await call('thread/turns/list',{threadId:editId,limit:10,itemsView:'summary',sortDirection:'asc'});
+ assert.deepEqual(turns.data.map(t=>t.id),[beforeEdit,edited.turn.id]);
+ const updated=await call('thread/items/list',{threadId:editId,turnId:edited.turn.id,limit:1,sortDirection:'asc'});
+ assert.equal(updated.data[0].item.content[0].text,edit.text);
+ assert.equal(updated.data[0].item.content[1].path,file);
+ assert.deepEqual(fs.readFileSync(file),bytes);
  ws.close();
 });

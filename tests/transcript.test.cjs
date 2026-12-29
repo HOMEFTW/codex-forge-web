@@ -107,3 +107,16 @@ test('one row spans image progress and inline tool images, without disclosing ot
  const done=render(Transcript,[{...generating,status:'completed',result:'AAAA'}]);
  assert.match(done,/alt="生成的图片"/);
 });
+
+test('edit only the first saved prompt of an idle turn, and keep broken previews out of file downloads',()=>{
+ const {default:Transcript}=load();
+ const entries=[items[0],{...items[0],id:'steer'},{...items[0],id:'pending',turnId:'U',optimistic:true}];
+ const html=activeTurn=>renderToStaticMarkup(React.createElement(Transcript,{items:entries,activeTurn,onEdit(){}}));
+ assert.equal(html(null).match(/class="edit-user"/g).length,1);
+ assert.doesNotMatch(html('T'),/class="edit-user"/);
+ const tool={id:'m',turnId:'T',type:'mcpToolCall',server:'node_repl',tool:'js',result:{content:[{type:'text',text:'{"content":[{"type":"image","data":"bad…555 chars truncated…'}]}};
+ assert.match(render(Transcript,[{...tool,originalImageCount:0}]),/图片记录已截断/);
+ const recovered=render(Transcript,[{...tool,originalImageCount:2}]);
+ assert.equal(recovered.match(/查看工具返回图片/g).length,2);
+ assert.doesNotMatch(recovered,/data:image|truncated/);
+});

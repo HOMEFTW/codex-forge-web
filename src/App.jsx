@@ -21,6 +21,7 @@ import {AgentRoomView} from './Plugins.jsx';
 import {agentInfo,threadTitle,mainThreads} from './subagents.js';
 import {transferAttachment} from './transfer-client.js';
 import Transcript from './Transcript.jsx';
+import EditMessage from './EditMessage.jsx';
 import {CopyButton} from './RichText.jsx';
 import {useSlashMenu,commandInfo} from './SlashMenu.jsx';
 import ModelOptions from './ModelOptions.jsx';
@@ -47,6 +48,7 @@ function App() {
  const[loginNotice,setLoginNotice]=useState('');
  const[locked,setLocked]=useState(()=>sessionStorage.getItem('forge-web-locked')==='1'),[locking,setLocking]=useState(()=>sessionStorage.getItem('forge-web-locked')==='1'),[lockError,setLockError]=useState('');
  const[auth,setAuth]=useState(null),[connection,setConnection]=useState({connected:false,online:false}),[threads,setThreads]=useState([]),[listCursor,setListCursor]=useState(null),[projects,setProjects]=useState([]),[project,setProject]=useState(null),[models,setModels]=useState([]),[boot,setBoot]=useState(null),[selected,setSelected]=useState(null),[items,setItems]=useState([]),[historyCursor,setHistoryCursor]=useState(null),[activeTurn,setActiveTurn]=useState(null),[approvals,setApprovals]=useState([]),[draft,setDraft]=useState(''),[attachments,setAttachments]=useState([]),[model,setModel]=useState(''),[effort,setEffort]=useState('medium'),[tier,setTier]=useState('default'),[mode,setMode]=useState('default'),[cwd,setCwd]=useState(''),[query,setQuery]=useState(''),[archived,setArchived]=useState(false),[loading,setLoading]=useState(false),[sending,setSending]=useState(false),[error,setError]=useState(''),[popover,setPopover]=useState(null),[sidebar,setSidebar]=useState(true),[settings,setSettings]=useState(false),[theme,setTheme]=useState(localStorage.getItem('forge-web-theme')||'dark'),[usage,setUsage]=useState(null),[pinned,setPinned]=useState(()=>JSON.parse(localStorage.getItem('forge-web-pinned')||'[]'));
+ const [edit,setEdit]=useState(null);
  const draftsRef=useRef(new Map()),newChatRef=useRef(),clientRef=useRef(),selectedRef=useRef(null),listVersion=useRef(0),selectionVersion=useRef(0),endRef=useRef(),scrollRef=useRef(),autoScroll=useRef(true),inputRef=useRef(),uploadRef=useRef(),refreshTimer=useRef(),onlineRef=useRef(false);
  const [projectAction,setProjectAction]=useState(null);
  const projectsVersion=useRef(0);
@@ -415,6 +417,34 @@ function App() {
   setSelected(prev=>prev?.id===threadId?{...prev,name:title}:prev);
   await loadThreadsRef.current();
  };
+ const beginEdit=item=>report(async()=>{
+  const threadId=selected.id,version=selectionVersion.current;
+  const {data}=await call('thread/turns/list',{threadId,limit:1,itemsView:'notLoaded',sortDirection:'desc'});
+  if(version!==selectionVersion.current)return;
+  if(!data?.[0]||data[0].status==='inProgress')throw Error('请等当前任务完成后再编辑');
+  if(data[0].id!==items.findLast(i=>i.turnId)?.turnId)throw Error('会话已更新，请刷新后确认最新内容');
+  const original=item.content.find(p=>p.type==='text').text;
+  if(item.content.some(p=>!['text','localImage','localAudio','mention','skill'].includes(p.type)))throw Error('该提问包含网页暂时无法重发的附件，请在桌面编辑');
+  suspendPrediction();
+  setEdit({threadId,item,original,version,expectedLatestTurnId:data[0].id});
+ });
+ const resendEdit=async text=>{
+  const {threadId,item,original,expectedLatestTurnId,version}=edit;
+  if(version!==selectionVersion.current||activeTurn)throw Error('会话已更新，请关闭编辑并刷新');
+  const settings={model,effort,serviceTier:tier==='default'?null:tier,serviceTierForTurn:tier,
+   collaborationMode:{mode,settings:{model,reasoning_effort:effort,developer_instructions:null}}};
+  setSending(true);
+  try{
+   const result=await call('editMessage',{threadId,turnId:item.turnId,itemId:item.id,original,text,settings,userConfirmed:true,expectedLatestTurnId});
+   if(version!==selectionVersion.current)return;
+   setEdit(null);++selectionVersion.current;autoScroll.current=true;setItems([]);setHistoryCursor(null);setSeen(null);
+   setActiveTurn(result.turn?.status==='inProgress'?result.turn.id:null);
+   await Promise.all([reloadHistory(threadId),reloadActiveTurn(threadId),loadThreadsRef.current()]).catch(e=>setError(e.message));
+  }catch(e){
+   if(version===selectionVersion.current)report(()=>Promise.all([reloadHistory(threadId),reloadActiveTurn(threadId)]));
+   throw e;
+  }finally{setSending(false);}
+ };
  const changeTitle=async()=>{const name=prompt('聊天名称',titleOf(selected));if(name?.trim()){await call('thread/name/set',{threadId:selected.id,name:name.trim()});setSelected(prev=>({...prev,name:name.trim()}));await loadThreadsRef.current();}setPopover(null);};
  const toggleArchive=async()=>{await call(archived?'thread/unarchive':'thread/archive',{threadId:selected.id});newChat();await loadThreadsRef.current();};
  const fork=async(clear=false)=>{const result=await call('thread/fork',{threadId:selected.id});await loadThreadsRef.current();await selectThread(result.thread,clear===true);setPopover(null);};
@@ -502,10 +532,11 @@ function App() {
    {!connection.online&&<div className="offline-banner"><span className="connection-dot"/> {connection.connected?'请保持本机 Codex Forge 运行，并启用“网页聊天”插件。':'正在重新连接网页服务…'}</div>}
    {connection.online&&<ApprovalAvailability bootstrap={boot} syncError={approvalSyncError}/>}
    {agentInfo(selected)?.parentId&&<div className="chat-parent-link">子代理 · <button onClick={()=>openThread(agentInfo(selected).parentId)}>↑ 返回主会话</button>{agentInfo(selected).role&&<span>{agentInfo(selected).role}</span>}</div>}
+   {edit&&selected?.id===edit.threadId&&edit.version===selectionVersion.current&&<EditMessage edit={edit} blocked={!!activeTurn||!connection.online} onClose={()=>setEdit(null)} onSend={resendEdit}/>}
    <div className="conversation-frame">
    {selected&&<MessageRail key={selected.id} items={presented} scrollRef={scrollRef} autoScroll={autoScroll} more={historyCursor?()=>{autoScroll.current=false;report(()=>reloadHistory(selected.id,true,historyCursor));}:null}/>}
    <div className="conversation" ref={scrollRef} onScroll={e=>{const el=e.currentTarget;autoScroll.current=el.scrollHeight-el.scrollTop-el.clientHeight<120;}}>
-    {!selected?<div className="welcome"><div className="codex-logo">›_</div><h1>我们要构建什么？</h1></div>:<div className="transcript">{historyCursor&&<button className="load-history" onClick={()=>{autoScroll.current=false;report(()=>reloadHistory(selected.id,true,historyCursor));}}>加载更早的消息</button>}{loading&&<div className="history-loading">正在读取聊天…</div>}<Transcript key={selected.id} items={presented.filter(item=>item.type!=='turnDiff'||!items.some(other=>other.type==='fileChange'&&other.turnId===item.turnId))} activeTurn={activeTurn} onRead={readItem} onFile={readFile} onOpenThread={openThread} onCompose={composeReply} sources={sources} models={models} threads={threads} threadId={selected.id}/>
+    {!selected?<div className="welcome"><div className="codex-logo">›_</div><h1>我们要构建什么？</h1></div>:<div className="transcript">{historyCursor&&<button className="load-history" onClick={()=>{autoScroll.current=false;report(()=>reloadHistory(selected.id,true,historyCursor));}}>加载更早的消息</button>}{loading&&<div className="history-loading">正在读取聊天…</div>}<Transcript key={selected.id} items={presented.filter(item=>item.type!=='turnDiff'||!items.some(other=>other.type==='fileChange'&&other.turnId===item.turnId))} activeTurn={activeTurn} onEdit={boot?.editMessage&&connection.online&&!agentInfo(selected)&&!activeTurn&&!sending&&!loading?beginEdit:null} onRead={readItem} onFile={readFile} onOpenThread={openThread} onCompose={composeReply} sources={sources} models={models} threads={threads} threadId={selected.id}/>
     {relevantApprovals.map(r=><Approval key={r.id} request={r} onRespond={respond} disabled={approvalDisabled} outcome={r.outcome||approvalOutcomes[r.id]}/>)}
     <div ref={endRef}/></div>}
    </div>
